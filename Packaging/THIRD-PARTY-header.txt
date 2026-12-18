@@ -1,0 +1,20 @@
+Aether-8 @VERSION@ - third-party components / 使っている部品
+
+Aether-8 includes the following software. Their licence texts follow.
+Aether-8 は、次のソフトウェアを含んでいます。各ライセンスの全文は、この後に続きます。
+
+- JUCE 9.0.6 (https://juce.com), used under the GNU Affero General Public License v3 (see LICENSE.txt).
+  JUCE includes the components below, which are compiled into Aether-8:
+  - zlib (Zlib licence)
+  - HarfBuzz (MIT-style licence)
+  - SheenBidi (Apache License 2.0)
+  - LunaSVG and PlutoVG (MIT licence)
+  - libpng (libpng licence)
+  - The Independent JPEG Group's JPEG software (IJG licence).
+    This software is based in part on the work of the Independent JPEG Group.
+- VST3 SDK (MIT licence), Copyright (c) 2025, Steinberg Media Technologies GmbH.
+  VST is a registered trademark of Steinberg Media Technologies GmbH.
+
+The Études ouvertes logo (the Standalone icon and the About window) is not covered by the AGPLv3.
+(C) 2026 Études ouvertes. All rights reserved.
+Études ouvertes のロゴ（Standalone 版のアイコンと About の画面）は AGPLv3 の対象外です。

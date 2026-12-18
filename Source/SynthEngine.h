@@ -1,0 +1,448 @@
+#pragma once
+// Aether-8 DSP engine: 8-voice virtual analog, 2x oversampled.
+//  - PolyBLEP oscillators (saw / pulse / tri / saw+pulse / sine), sub, noise, hard sync
+//  - Zero-delay-feedback Moog-style ladder (24/12 dB) with tanh input stage
+//  - Oberheim SEM-style TPT state-variable filter, LP-notch-HP morph or BP, saturating integrator
+//  - Prophet-style Poly Mod (filter env + osc B -> freq A / PW A / cutoff, audio rate)
+//  - "Vintage": per-voice component tolerance and slow random pitch/cutoff drift
+//  - BBD-style chorus (I / II / I+II), ping-pong delay, drive
+#include "Params.h"
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <vector>
+
+namespace aether
+{
+
+class Engine
+{
+public:
+    static constexpr int N = 8;
+    float p[pid::NUM] {};
+
+    void prepare (double sampleRate)
+    {
+        sr = (float) sampleRate;
+        fs = sr * 2.0f;
+        // 47-tap Blackman-windowed sinc decimator (2x -> 1x)
+        const float fcut = 0.226f;
+        float sum = 0.0f;
+        for (int i = 0; i < T; ++i)
+        {
+            const float n = (float) i - (T - 1) * 0.5f;
+            const float x = n == 0.0f ? 2.0f * fcut : std::sin (2.0f * pi * fcut * n) / (pi * n);
+            const float w = 0.42f - 0.5f * std::cos (2.0f * pi * i / (T - 1)) + 0.08f * std::cos (4.0f * pi * i / (T - 1));
+            h[(size_t) i] = x * w;
+            sum += h[(size_t) i];
+        }
+        for (auto& c : h) c /= sum;
+
+        size_t dl = 1;
+        while (dl < (size_t) (sr * 1.6f) + 4) dl <<= 1;
+        dL.assign (dl, 0.0f);
+        dR.assign (dl, 0.0f);
+        dMask = (int) dl - 1;
+        dts = 0.35f * sr;
+        held.reserve (128);
+        reset();
+    }
+
+    void reset()
+    {
+        std::fill (std::begin (bl), std::end (bl), 0.0f);
+        std::fill (std::begin (br), std::end (br), 0.0f);
+        std::fill (std::begin (cb), std::end (cb), 0.0f);
+        std::fill (dL.begin(), dL.end(), 0.0f);
+        std::fill (dR.begin(), dR.end(), 0.0f);
+        held.clear();
+        std::fill (std::begin (susp), std::end (susp), false);
+        for (int i = 0; i < N; ++i) initVoice (v[(size_t) i], i);
+        dc[0] = dc[1] = dc[2] = dc[3] = 0.0f;
+        c1 = c2 = f1 = f2 = 0.0f;
+    }
+
+    void setBend (float b) { bend = b; }
+    void setModWheel (float m) { mw = m; }
+
+    void setSustain (bool on)
+    {
+        sus = on;
+        if (! on)
+            for (int n = 0; n < 128; ++n)
+                if (susp[n]) { susp[n] = false; noteOff (n); }
+    }
+
+    void panic()
+    {
+        held.clear();
+        std::fill (std::begin (susp), std::end (susp), false);
+        for (auto& vo : v)
+        {
+            vo.on = vo.act = false;
+            vo.ae = 0; vo.as = 0;
+            vo.s1 = vo.s2 = vo.s3 = vo.s4 = vo.z1 = vo.z2 = 0;
+        }
+    }
+
+    void noteOn (int n, float vel)
+    {
+        removeHeld (n);
+        held.push_back (n);
+        susp[n] = false;
+        const int mode = (int) p[pid::vm];
+        if (mode == 0)
+        {
+            Voice* vo = nullptr;
+            for (auto& x : v) if (x.act && x.n == n) { vo = &x; break; }
+            if (! vo) for (auto& x : v) if (! x.act) { vo = &x; break; }
+            if (! vo)
+            {
+                // steal oldest released voice, else oldest voice
+                for (auto& x : v) if (! x.on && (! vo || x.age < vo->age)) vo = &x;
+                if (! vo) for (auto& x : v) if (! vo || x.age < vo->age) vo = &x;
+            }
+            vo->pan = vo->pb * p[pid::spr];
+            vo->det = 0.0f;
+            trig (*vo, n, vel, true);
+        }
+        else
+        {
+            const int cnt = mode == 1 ? N : 1;
+            const bool legato = held.size() > 1 && v[0].on;
+            for (int j = 0; j < cnt; ++j)
+            {
+                auto& vo = v[(size_t) j];
+                const float sp = cnt > 1 ? ((float) j / (cnt - 1)) * 2.0f - 1.0f : 0.0f;
+                vo.det = sp * p[pid::ud] * 0.35f;
+                vo.pan = sp * p[pid::spr];
+                trig (vo, n, vel, ! legato);
+            }
+            for (int j = cnt; j < N; ++j)
+                if (v[(size_t) j].on) release (v[(size_t) j]);
+        }
+    }
+
+    void noteOff (int n)
+    {
+        if (sus) { susp[n] = true; return; }
+        removeHeld (n);
+        const int mode = (int) p[pid::vm];
+        if (mode == 0)
+        {
+            for (auto& vo : v) if (vo.on && vo.n == n) release (vo);
+            return;
+        }
+        const int cnt = mode == 1 ? N : 1;
+        if (v[0].n != n || ! v[0].on) return;
+        if (! held.empty())
+        {
+            const int m = held.back();
+            for (int j = 0; j < cnt; ++j) trig (v[(size_t) j], m, v[(size_t) j].vel, false);
+        }
+        else
+            for (int j = 0; j < cnt; ++j) release (v[(size_t) j]);
+    }
+
+    // 0 idle, 1 releasing, 2 held
+    int voiceState (int i) const { const auto& x = v[(size_t) i]; return x.act ? (x.on ? 2 : 1) : 0; }
+
+    void render (float* outL, float* outR, int len)
+    {
+        for (int s = 0; s < len; ++s)
+        {
+            if ((tick++ & 7) == 0) control();
+
+            for (int o = 0; o < 2; ++o)
+            {
+                float a = 0.0f, b = 0.0f;
+                for (auto& vo : v)
+                    if (vo.act) { const float y = voice (vo); a += y * vo.gl; b += y * vo.gr; }
+                bl[bp] = bl[bp + T] = a;
+                br[bp] = br[bp + T] = b;
+                bp = bp + 1 == T ? 0 : bp + 1;
+            }
+            float L = 0.0f, R = 0.0f;
+            for (int j = 0; j < T; ++j) { L += h[(size_t) j] * bl[bp + j]; R += h[(size_t) j] * br[bp + j]; }
+
+            const float gm = (int) p[pid::vm] == 1 ? 0.24f : 0.36f;
+            L *= gm; R *= gm;
+            float y = L - dc[0] + 0.9975f * dc[1]; dc[0] = L; dc[1] = y; L = y;
+            y = R - dc[2] + 0.9975f * dc[3]; dc[2] = R; dc[3] = y; R = y;
+
+            if (p[pid::drv] > 0.001f) { L = th (L * dd) * dn2; R = th (R * dd) * dn2; }
+
+            const int ch = (int) p[pid::cho];
+            if (ch > 0)
+            {
+                static constexpr float rate[4] = { 0.0f, 0.513f, 0.863f, 9.75f };
+                static constexpr float dep[4]  = { 0.0f, 0.0019f, 0.0021f, 0.0004f };
+                cph += rate[ch] / sr; if (cph >= 1.0f) cph -= 1.0f;
+                const float tri = 1.0f - 4.0f * std::abs (cph - 0.5f);
+                cb[cw] = (L + R) * 0.5f;
+                const float w1 = rd (cb, cw, (0.0057f + dep[ch] * tri) * sr, 4095);
+                const float w2 = rd (cb, cw, (0.0057f - dep[ch] * tri) * sr, 4095);
+                cw = (cw + 1) & 4095;
+                c1 += (w1 - c1) * 0.5f; c2 += (w2 - c2) * 0.5f;
+                L = (L + c1) * 0.75f; R = (R + c2) * 0.75f;
+            }
+
+            dts += (p[pid::dt] * sr - dts) * 0.0004f;
+            const float rl = rd (dL.data(), dw, dts, dMask), rr = rd (dR.data(), dw, dts, dMask);
+            f1 += (rr - f1) * 0.35f; f2 += (rl - f2) * 0.35f;
+            dL[(size_t) dw] = th ((L + R) * 0.5f + f1 * p[pid::dfb]);
+            dR[(size_t) dw] = f2 * p[pid::dfb];
+            dw = (dw + 1) & dMask;
+            L += rl * p[pid::dmx]; R += rr * p[pid::dmx];
+
+            const float vg = p[pid::vol] * p[pid::vol] * 1.4f;
+            outL[s] = th (L * vg);
+            outR[s] = th (R * vg);
+        }
+    }
+
+private:
+    static constexpr float pi = 3.14159265358979f;
+    static constexpr int T = 47;
+
+    struct Voice
+    {
+        int i = 0, n = 60;
+        float sn = 60;
+        bool on = false, act = false;
+        uint32_t age = 0;
+        float vel = 1, p1 = 0, p2 = 0, p3 = 0, ps = 0;
+        float ae = 0, fe = 0; int as = 0, fst = 0;
+        float s1 = 0, s2 = 0, s3 = 0, s4 = 0, z1 = 0, z2 = 0;
+        float dn[4] {}, tol[5] {};
+        float pb = 0, pan = 0, det = 0;
+        float i1 = .001f, i2 = .001f, i3 = .001f, g = .1f, k = 0, R = 1, dg = 1;
+        float ca = .01f, cd = .99f, cr = .99f, ca2 = .01f, cd2 = .99f, cr2 = .99f;
+        float pw1 = .5f, pw2 = .5f, va = 1, gl = .7f, gr = .7f;
+    };
+
+    float sr = 48000.0f, fs = 96000.0f;
+    std::array<Voice, N> v;
+    std::array<float, T> h {};
+    float bl[2 * T] {}, br[2 * T] {};
+    int bp = 0;
+    float cb[4096] {};
+    int cw = 0;
+    float cph = 0, c1 = 0, c2 = 0;
+    std::vector<float> dL, dR;
+    int dw = 0, dMask = 0;
+    float dts = 0, f1 = 0, f2 = 0;
+    float dc[4] {};
+    float mw = 0, bend = 0;
+    bool sus = false;
+    std::vector<int> held = std::vector<int> (0);
+    bool susp[128] {};
+    float lph = 0, lv = 0, sh = 0, lpv = 0, lfv = 0, lpwv = 0;
+    uint32_t tick = 0, ageCounter = 0, rng = 0x9E3779B9u;
+    float dd = 1, dn2 = 1;
+
+    float rnd() { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return (float) rng * (2.0f / 4294967296.0f) - 1.0f; }
+    float rnd01() { return rnd() * 0.5f + 0.5f; }
+
+    static float th (float x) { return x < -3.0f ? -1.0f : x > 3.0f ? 1.0f : x * (27.0f + x * x) / (27.0f + 9.0f * x * x); }
+
+    static float blep (float t, float dt)
+    {
+        if (t < dt) { t /= dt; return t + t - t * t - 1.0f; }
+        if (t > 1.0f - dt) { t = (t - 1.0f) / dt; return t * t + t + t + 1.0f; }
+        return 0.0f;
+    }
+
+    static float wave (float ph, float dt, int w, float pw)
+    {
+        if (w == 0) return 2.0f * ph - 1.0f - blep (ph, dt);
+        if (w == 1 || w == 3)
+        {
+            float y = ph < pw ? 1.0f : -1.0f;
+            y += blep (ph, dt);
+            float t = ph - pw; if (t < 0.0f) t += 1.0f;
+            y -= blep (t, dt);
+            if (w == 3) return 0.5f * (y + 2.0f * ph - 1.0f - blep (ph, dt));
+            return y;
+        }
+        if (w == 2) return 4.0f * std::abs (ph - 0.5f) - 1.0f;
+        return std::sin (2.0f * pi * ph);
+    }
+
+    static float rd (const float* b, int w, float d, int mask)
+    {
+        const float pos = (float) w - d;
+        const float fl = std::floor (pos);
+        const int i = (int) fl;
+        const float fr = pos - fl;
+        const float a = b[i & mask];
+        return a + (b[(i + 1) & mask] - a) * fr;
+    }
+
+    void initVoice (Voice& x, int i)
+    {
+        x = Voice();
+        x.i = i;
+        x.p1 = rnd01(); x.p2 = rnd01(); x.p3 = rnd01();
+        for (auto& t : x.tol) t = rnd();
+        x.pb = (i % 2 ? 1.0f : -1.0f) * (float) ((i >> 1) + 1) / 4.0f;
+        x.pan = x.pb;
+    }
+
+    void removeHeld (int n) { held.erase (std::remove (held.begin(), held.end(), n), held.end()); }
+
+    void trig (Voice& x, int n, float vel, bool retrig)
+    {
+        if (! x.act || p[pid::gl] <= 0.0005f) x.sn = (float) n;
+        x.n = n; x.vel = vel; x.age = ++ageCounter; x.on = true;
+        if (retrig) { x.as = 1; x.fst = 1; }
+        x.act = true;
+        controlVoice (x);
+    }
+
+    static void release (Voice& x) { x.on = false; x.as = 3; x.fst = 3; }
+
+    void control()
+    {
+        const float dt = 8.0f / sr;
+        lph += p[pid::lr] * dt;
+        bool wrapped = false;
+        if (lph >= 1.0f) { lph -= 1.0f; wrapped = true; }
+        float l;
+        switch ((int) p[pid::lw])
+        {
+            case 0: l = 1.0f - 4.0f * std::abs (lph - 0.5f); break;
+            case 1: l = std::sin (2.0f * pi * lph); break;
+            case 2: l = 1.0f - 2.0f * lph; break;
+            case 3: l = lph < 0.5f ? 1.0f : -1.0f; break;
+            default: if (wrapped) sh = rnd(); l = sh; break;
+        }
+        lv += (l - lv) * 0.35f;
+        const float L = lv * (p[pid::lwh] > 0.5f ? mw : 1.0f);
+        lpv = L * p[pid::lp] * p[pid::lp] * 12.0f;
+        lfv = L * p[pid::lf] * 4.0f;
+        lpwv = L * p[pid::lpw];
+        for (auto& x : v) if (x.act) controlVoice (x);
+        dd = 1.0f + p[pid::drv] * 8.0f;
+        dn2 = 1.0f / std::sqrt (dd);
+    }
+
+    void controlVoice (Voice& x)
+    {
+        const float vin = p[pid::vin];
+        if (! (std::abs (x.s4) + std::abs (x.z1) + std::abs (x.z2) < 1e4f)) x.s1 = x.s2 = x.s3 = x.s4 = x.z1 = x.z2 = 0;
+        if (p[pid::gl] > 0.0005f) x.sn += ((float) x.n - x.sn) * (1.0f - std::exp (-8.0f / (p[pid::gl] * sr)));
+        else x.sn = (float) x.n;
+        for (auto& d : x.dn) d += (rnd() - d) * 0.004f;
+
+        const float c = vin * 3.5f;
+        const float base = x.sn + bend * p[pid::pb] + x.det + lpv;
+        const float pe = p[pid::pmF] > 0.5f ? p[pid::pmFe] * x.fe * 24.0f : 0.0f;
+        const float n1 = base + (p[pid::o1o] - 2) * 12 + pe + x.dn[0] * c + x.tol[0] * vin * 0.06f;
+        const float n2 = base + (p[pid::o2o] - 2) * 12 + p[pid::o2s] + p[pid::o2f] / 100.0f + x.dn[1] * c + x.tol[1] * vin * 0.06f;
+        const float n3 = base + (p[pid::o3o] - 2) * 12 + p[pid::o3f] / 100.0f + x.dn[2] * c + x.tol[2] * vin * 0.06f;
+        auto inc = [this] (float nn) { return std::min (440.0f * std::exp2 ((nn - 69.0f) / 12.0f) / fs, 0.45f); };
+        x.i1 = inc (n1); x.i2 = inc (n2); x.i3 = inc (n3);
+
+        const float vf = 1.0f - p[pid::fvel] + p[pid::fvel] * x.vel;
+        const float oc = std::log2 (p[pid::fc]) + p[pid::fenv] * x.fe * 8.0f * vf + p[pid::fkey] * (x.sn - 60.0f) / 12.0f + lfv
+                       + (p[pid::pmC] > 0.5f ? p[pid::pmFe] * x.fe * 5.0f : 0.0f) + x.tol[3] * vin * 0.2f + x.dn[3] * vin * 0.4f;
+        const float fc = std::max (16.0f, std::min ({ std::exp2 (oc), 22000.0f, fs * 0.42f }));
+        x.g = std::tan (pi * fc / fs);
+        x.k = p[pid::fr] * 4.4f;
+        x.R = std::max (0.012f, 1.0f - p[pid::fr]);
+        x.dg = 0.7f + p[pid::fdr] * 4.0f;
+
+        const float tf = 1.0f + x.tol[4] * vin * 0.12f;
+        x.ca  = 1.0f - std::exp (-1.466f / (std::max (p[pid::aa] * tf, 5e-4f) * fs));
+        x.cd  = std::exp (-4.0f / (p[pid::ad] * tf * fs));
+        x.cr  = std::exp (-4.0f / (p[pid::ar] * tf * fs));
+        x.ca2 = 1.0f - std::exp (-1.466f / (std::max (p[pid::fa] * tf, 5e-4f) * fs));
+        x.cd2 = std::exp (-4.0f / (p[pid::fd] * tf * fs));
+        x.cr2 = std::exp (-4.0f / (p[pid::frl] * tf * fs));
+
+        auto cl = [] (float y) { return std::clamp (y, 0.02f, 0.98f); };
+        x.pw1 = cl (p[pid::o1pw] + lpwv * 0.45f + (p[pid::pmPW] > 0.5f ? p[pid::pmFe] * x.fe * 0.45f : 0.0f));
+        x.pw2 = cl (p[pid::o2pw] + lpwv * 0.45f);
+        x.va = 1.0f - p[pid::avel] + p[pid::avel] * x.vel;
+        const float a = (std::clamp (x.pan, -1.0f, 1.0f) + 1.0f) * pi * 0.25f;
+        x.gl = std::cos (a); x.gr = std::sin (a);
+    }
+
+    // Zero-delay-feedback 4-pole ladder, nonlinearity at the feedback summing point
+    static float ladder (Voice& x, float in, float g, int tap)
+    {
+        const float k = x.k, G = g / (1.0f + g), ig = 1.0f - G, G2 = G * G, G3 = G2 * G, G4 = G3 * G;
+        const float xi = in * (1.0f + k * 0.3f);
+        const float S = ig * (G3 * x.s1 + G2 * x.s2 + G * x.s3 + x.s4);
+        const float e = (G4 * xi + S) / (1.0f + k * G4);
+        const float u = th (xi - k * e);
+        float t = (u - x.s1) * G;  const float y1 = t + x.s1; x.s1 = y1 + t;
+        t = (y1 - x.s2) * G;       const float y2 = t + x.s2; x.s2 = y2 + t;
+        t = (y2 - x.s3) * G;       const float y3 = t + x.s3; x.s3 = y3 + t;
+        t = (y3 - x.s4) * G;       const float y4 = t + x.s4; x.s4 = y4 + t;
+        return tap == 1 ? y2 : y4;
+    }
+
+    // TPT state-variable filter with soft-saturating band-pass integrator (OTA-like)
+    float sem (Voice& x, float in, float g) const
+    {
+        const float R = x.R, hh = 1.0f / (1.0f + 2.0f * R * g + g * g);
+        const float hp = (in - (2.0f * R + g) * x.z1 - x.z2) * hh;
+        const float band = g * hp + x.z1;
+        x.z1 = th ((g * hp + band) * 0.5f) * 2.0f;
+        const float lp = g * band + x.z2;
+        x.z2 = g * band + lp;
+        if (p[pid::fsm] > 0.5f) return band * (R * 2.0f + 0.15f);
+        const float m = p[pid::fmo];
+        return m < 0.5f ? lp + hp * (m * 2.0f) : hp + lp * (2.0f - m * 2.0f);
+    }
+
+    float voice (Voice& x)
+    {
+        if (x.as == 1) { x.ae += (1.3f - x.ae) * x.ca; if (x.ae >= 1.0f) { x.ae = 1.0f; x.as = 2; } }
+        else if (x.as == 2) x.ae = p[pid::as] + (x.ae - p[pid::as]) * x.cd;
+        else if (x.as == 3) { x.ae *= x.cr; if (x.ae < 1e-4f) { x.ae = 0; x.as = 0; x.act = false; return 0.0f; } }
+        if (x.fst == 1) { x.fe += (1.3f - x.fe) * x.ca2; if (x.fe >= 1.0f) { x.fe = 1.0f; x.fst = 2; } }
+        else if (x.fst == 2) x.fe = p[pid::fs] + (x.fe - p[pid::fs]) * x.cd2;
+        else if (x.fst == 3) x.fe *= x.cr2;
+
+        const float i2 = x.i2;
+        const float o2 = wave (x.p2, i2, (int) p[pid::o2w], x.pw2);
+        x.p2 += i2;
+        bool synced = false;
+        if (x.p2 >= 1.0f) { x.p2 -= 1.0f; synced = true; }
+
+        float i1 = x.i1;
+        const float pmO2 = p[pid::pmO2];
+        if (p[pid::pmF] > 0.5f && pmO2 > 0.0f)
+            i1 = std::min (std::abs (i1 * (1.0f + pmO2 * o2 * 1.8f)), 0.45f);
+
+        const float o1 = wave (x.p1, i1, (int) p[pid::o1w], x.pw1);
+        const float sb = wave (x.ps, i1 * 0.5f, 1, 0.5f);
+        x.p1 += i1; x.ps += i1 * 0.5f;
+        if (x.p1 >= 1.0f) x.p1 -= 1.0f;
+        if (x.ps >= 1.0f) x.ps -= 1.0f;
+        if (synced && p[pid::sync] > 0.5f) { x.p1 = (x.p2 / i2) * i1; x.p1 -= std::floor (x.p1); x.ps = x.p1 * 0.5f; }
+
+        const int w3 = (int) p[pid::o3w];
+        const float o3 = wave (x.p3, x.i3, w3 == 3 ? 4 : w3, 0.5f);
+        x.p3 += x.i3; if (x.p3 >= 1.0f) x.p3 -= 1.0f;
+
+        const float nz = rnd();
+        const float in = (o1 * p[pid::o1l] + o2 * p[pid::o2l] + o3 * p[pid::o3l] + sb * p[pid::sub] + nz * p[pid::noise]) * 0.55f * x.dg + nz * 1e-6f;
+
+        float g = x.g;
+        if (p[pid::pmC] > 0.5f && pmO2 > 0.0f) g *= 1.0f + pmO2 * o2 * 0.85f;
+
+        const int ft = (int) p[pid::ft];
+        float y;
+        if (ft < 2) y = ladder (x, in, g, ft);
+        else if (ft == 2) y = th (sem (x, in, g));
+        else y = ladder (x, sem (x, in, g), g, 0);
+        return y * x.ae * x.va;
+    }
+};
+
+} // namespace aether
