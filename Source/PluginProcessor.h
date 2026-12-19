@@ -52,6 +52,7 @@ public:
     float scope[scopeSize] {};
     std::atomic<int> scopePos { 0 };
     std::atomic<int> voiceStates[aether::Engine::N] {};
+    std::atomic<float> uiScale { 0.0f };  // 画面の拡大率（0 = まだ決めていない）。状態に保存する
 
 private:
     aether::Engine engine;

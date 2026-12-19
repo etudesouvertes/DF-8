@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "AppSettings.h"
 
 namespace col
 {
@@ -6,7 +7,8 @@ const juce::Colour bg (0xffd5dbe0), mod (0xffe7ebee), line (0xffb9c1c7), ink (0x
     mute (0xff4b545b), red (0xffe8251a), knob (0xff1b1d1f), screen (0xff101417);
 }
 
-static constexpr int W = 1260, H = 604, M = 14, HEAD = 64, ROW = 118, GAP = 8;
+static constexpr float kChoiceWeight = 1.6f;
+static constexpr int W = AetherEditor::kWidth, H = AetherEditor::kHeight, M = 14, HEAD = 64, ROW = 118, GAP = 8;
 
 //==============================================================================
 AetherLook::AetherLook()
@@ -60,6 +62,33 @@ void AetherLook::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h
     g.drawLine ({ mid, tip }, 2.4f);
 }
 
+void AetherLook::drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& box)
+{
+    const auto b = juce::Rectangle<int> (0, 0, w, h).toFloat().reduced (0.5f);
+    g.setColour (box.findColour (juce::ComboBox::backgroundColourId));
+    g.fillRoundedRectangle (b, 5.0f);
+    g.setColour (box.findColour (juce::ComboBox::outlineColourId));
+    g.drawRoundedRectangle (b, 5.0f, 1.0f);
+    juce::Path p;
+    const float cx = (float) w - 10.0f, cy = (float) h * 0.5f;
+    p.startNewSubPath (cx - 4.0f, cy - 2.0f);
+    p.lineTo (cx, cy + 2.0f);
+    p.lineTo (cx + 4.0f, cy - 2.0f);
+    g.setColour (box.findColour (juce::ComboBox::arrowColourId).withAlpha (box.isEnabled() ? 1.0f : 0.3f));
+    g.strokePath (p, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+}
+
+juce::Font AetherLook::getComboBoxFont (juce::ComboBox& box)
+{
+    return juce::FontOptions (juce::jmin (15.0f, (float) box.getHeight() * 0.52f));
+}
+
+void AetherLook::positionComboBoxText (juce::ComboBox& box, juce::Label& label)
+{
+    label.setBounds (2, 1, box.getWidth() - 20, box.getHeight() - 2);  // 右の 18px は矢印
+    label.setFont (getComboBoxFont (box));
+}
+
 juce::Label* AetherLook::createSliderTextBox (juce::Slider& s)
 {
     auto* l = LookAndFeel_V4::createSliderTextBox (s);
@@ -105,6 +134,16 @@ AetherEditor::AetherEditor (AetherProcessor& p)
       keyboard (p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard)
 {
     setLookAndFeel (&look);
+    addAndMakeVisible (content);
+    content.onPaint = [this] (juce::Graphics& g) { paintContent (g); };
+    // 最初の拡大率: プロジェクト → settings.json → 100%（AD-6 と同じ）
+    if (proc.uiScale.load() > 0.0f)
+        uiScale = proc.uiScale.load();
+    else if (const auto saved = AppSettings::read().getProperty ("uiScale", {}); saved.isDouble() || saved.isInt())
+        uiScale = (float) (double) saved;
+    uiScale = juce::jlimit (kMinScale, kMaxScale, uiScale);
+    savedScale = uiScale;
+    setResizable (true, true);  // 右下の角のドラッグ（DAW が受け付ければ、窓の縁でも）
     using namespace pid;
     sections = {
         { "OSC A", { o1w, o1o, o1pw, o1l, sub }, {} },
@@ -141,13 +180,13 @@ AetherEditor::AetherEditor (AetherProcessor& p)
             c->label = std::make_unique<juce::Label> ("", shortNames[idx]);
             c->label->setJustificationType (juce::Justification::centred);
             c->label->setFont (juce::FontOptions (13.0f, juce::Font::bold));
-            addAndMakeVisible (*c->label);
+            content.addAndMakeVisible (*c->label);
             if (c->choice)
             {
                 c->combo = std::make_unique<juce::ComboBox>();
                 c->combo->addItemList (d.choices, 1);
                 c->combo->setTooltip (d.name);
-                addAndMakeVisible (*c->combo);
+                content.addAndMakeVisible (*c->combo);
                 c->cAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, d.id, *c->combo);
             }
             else
@@ -159,7 +198,7 @@ AetherEditor::AetherEditor (AetherProcessor& p)
                 c->slider->setVelocityModeParameters (0.6, 1, 0.08, true, juce::ModifierKeys::shiftModifier);
                 c->slider->getProperties().set ("bi", d.a < 0);
                 c->slider->setTooltip (d.name);
-                addAndMakeVisible (*c->slider);
+                content.addAndMakeVisible (*c->slider);
                 c->sAtt = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, d.id, *c->slider);
                 c->slider->setDoubleClickReturnValue (true, d.def);
             }
@@ -173,22 +212,93 @@ AetherEditor::AetherEditor (AetherProcessor& p)
     panicButton.onClick = [this] { proc.keyboardState.allNotesOff (0); };
     panicButton.setColour (juce::TextButton::buttonColourId, col::red);
     panicButton.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
-    addAndMakeVisible (presetBox);
-    addAndMakeVisible (randomButton);
-    addAndMakeVisible (panicButton);
-    addAndMakeVisible (scope);
+    content.addAndMakeVisible (presetBox);
+    content.addAndMakeVisible (randomButton);
+    content.addAndMakeVisible (panicButton);
+    content.addAndMakeVisible (scope);
 
     keyboard.setAvailableRange (24, 108);
     keyboard.setLowestVisibleKey (36);
     keyboard.setColour (juce::MidiKeyboardComponent::keyDownOverlayColourId, col::red.withAlpha (0.6f));
     keyboard.setColour (juce::MidiKeyboardComponent::mouseOverKeyOverlayColourId, col::red.withAlpha (0.15f));
-    addAndMakeVisible (keyboard);
+    content.addAndMakeVisible (keyboard);
 
-    setSize (W, H);
+    // 画面の拡大率（Panic の右）
+    for (const int pct : { 75, 100, 125, 150, 200 })
+        scaleBox.addItem (juce::String (pct) + "%", pct);
+    scaleBox.onChange = [this]
+    {
+        if (const int pct = scaleBox.getSelectedId(); pct > 0)
+            setUiScale ((float) pct / 100.0f);
+    };
+    scaleBox.setTooltip ("Window size");
+    content.addAndMakeVisible (scaleBox);
+
+    // 部品は look が届く前に作られたので、値の表示（スライダーの文字の箱）を look で作り直す
+    content.sendLookAndFeelChange();
+
+    updateSize();
+    refreshScaleBox();
     startTimerHz (20);
 }
 
-AetherEditor::~AetherEditor() { setLookAndFeel (nullptr); }
+AetherEditor::~AetherEditor()
+{
+    if (std::abs (uiScale - savedScale) > 0.0005f)  // 変えてすぐ閉じたときも覚える
+        AppSettings::setValue ("uiScale", juce::roundToInt (uiScale * 1000.0f) / 1000.0);
+    setLookAndFeel (nullptr);
+}
+
+// ウィンドウのある画面（まだ画面に出ていなければメイン画面）。2 つの画面にまたがるときは、重なりの大きい方
+const juce::Displays::Display* AetherEditor::currentDisplay() const
+{
+    const auto& displays = juce::Desktop::getInstance().getDisplays();
+    if (getPeer() != nullptr)
+        if (const auto* d = displays.getDisplayForRect (getScreenBounds()))
+            return d;
+    return displays.getPrimaryDisplay();
+}
+
+float AetherEditor::maxScale() const
+{
+    float m = kMaxScale;
+    if (const auto* d = currentDisplay())
+        m = juce::jmin (m, d->userBounds.getWidth() / (float) kWidth, d->userBounds.getHeight() / (float) kHeight);
+    return juce::jmax (kMinScale, m);
+}
+
+void AetherEditor::setUiScale (float scale)
+{
+    uiScale = juce::jlimit (kMinScale, maxScale(), scale);
+    updateSize();
+    refreshScaleBox();
+}
+
+void AetherEditor::refreshScaleBox()
+{
+    const int pct = juce::roundToInt (uiScale * 100.0f);
+    for (int i = 0; i < scaleBox.getNumItems(); ++i)
+        scaleBox.setItemEnabled (scaleBox.getItemId (i), (float) scaleBox.getItemId (i) / 100.0f <= maxScale() + 0.001f);
+    if (scaleBox.indexOfItemId (pct) >= 0)
+        scaleBox.setSelectedId (pct, juce::dontSendNotification);
+    else
+        scaleBox.setText (juce::String (pct) + "%", juce::dontSendNotification);  // 角のドラッグで決めた半端な大きさ
+}
+
+void AetherEditor::updateSize()
+{
+    // 制限を変える途中で一時的に違う大きさになっても、拡大率は変えない
+    const float target = uiScale;
+    const juce::ScopedValueSetter<bool> busy (settingSize, true);
+    const float maxS = juce::jmax (target, maxScale());
+    setResizeLimits (juce::roundToInt (kWidth * kMinScale), juce::roundToInt (kHeight * kMinScale),
+                     juce::roundToInt (kWidth * maxS), juce::roundToInt (kHeight * maxS));
+    if (auto* c = getConstrainer())
+        c->setFixedAspectRatio ((double) kWidth / (double) kHeight);
+    uiScale = target;
+    setSize (juce::roundToInt (kWidth * target), juce::roundToInt (kHeight * target));
+    resized();
+}
 
 void AetherEditor::timerCallback()
 {
@@ -198,12 +308,31 @@ void AetherEditor::timerCallback()
         const int s = proc.voiceStates[i].load (std::memory_order_relaxed);
         if (s != lastStates[i]) { lastStates[i] = s; changed = true; }
     }
-    if (changed) repaint (ledArea);
+    if (changed) content.repaint (ledArea);
+
+    // 拡大率は、変わってから 1 秒ほど落ち着いたら settings.json に覚える（ドラッグ中に何度も書かない）
+    if (std::abs (uiScale - savedScale) > 0.0005f)
+    {
+        if (++scaleSaveTicks >= 20)
+        {
+            AppSettings::setValue ("uiScale", juce::roundToInt (uiScale * 1000.0f) / 1000.0);
+            savedScale = uiScale;
+            scaleSaveTicks = 0;
+            refreshScaleBox();
+        }
+    }
+    else
+        scaleSaveTicks = 0;
     if (presetBox.getSelectedId() != proc.getCurrentProgram() + 1)
         presetBox.setSelectedId (proc.getCurrentProgram() + 1, juce::dontSendNotification);
 }
 
 void AetherEditor::paint (juce::Graphics& g)
+{
+    g.fillAll (col::bg);  // 拡大率で端数が出たときの縁
+}
+
+void AetherEditor::paintContent (juce::Graphics& g)
 {
     g.fillAll (col::bg);
     g.setColour (col::ink);
@@ -236,12 +365,24 @@ void AetherEditor::paint (juce::Graphics& g)
 
 void AetherEditor::resized()
 {
+    // 角のドラッグや DAW が大きさを変えたときも、幅から拡大率を決め直す
+    if (getWidth() > 0 && ! settingSize)
+        uiScale = juce::jlimit (kMinScale, kMaxScale, (float) getWidth() / (float) kWidth);
+    proc.uiScale = uiScale;
+    content.setTransform (juce::AffineTransform::scale (uiScale));
+    content.setBounds (0, 0, kWidth, kHeight);
+    layoutContent();
+}
+
+void AetherEditor::layoutContent()
+{
     // header
     presetBox.setBounds (300, M + 4, 200, 32);
     randomButton.setBounds (510, M + 4, 84, 32);
     panicButton.setBounds (602, M + 4, 74, 32);
+    scaleBox.setBounds (684, M + 4, 84, 32);
     ledArea = { 300, M + 46, 8 * 13, 8 };
-    scope.setBounds (700, M, W - M - 700, HEAD - 6);
+    scope.setBounds (784, M, W - M - 784, HEAD - 6);
 
     // rows of sections
     const std::vector<std::vector<int>> rows { { 0, 1, 2 }, { 3, 4, 5 }, { 6, 7, 8 }, { 9 } };
@@ -250,26 +391,33 @@ void AetherEditor::resized()
     size_t ci = 0;
     for (size_t r = 0; r < rows.size(); ++r)
     {
-        int cells = 0;
-        for (int si : rows[r]) cells += (int) sections[(size_t) si].params.size();
+        // メニューはノブより幅を取る（「Ladder 24」などが切れないように）
+        auto weight = [] (int idx) { return paramDefs()[(size_t) idx].kind == ParamDef::Choice ? kChoiceWeight : 1.0f; };
+        float units = 0.0f;
+        for (int si : rows[r])
+            for (int idx : sections[(size_t) si].params) units += weight (idx);
         const int ns = (int) rows[r].size();
-        const float cw = r == 3 ? 66.0f : (float) (avail - GAP * (ns - 1) - 16 * ns) / (float) cells;
+        const float cw = r == 3 ? 64.0f : (float) (avail - GAP * (ns - 1) - 16 * ns) / units;
         float x = (float) M;
         for (int si : rows[r])
         {
             auto& sec = sections[(size_t) si];
-            const int n = (int) sec.params.size();
-            const int sw = (int) std::round (n * cw + 16);
-            sec.bounds = { (int) x, y, sw, ROW };
-            for (int k = 0; k < n; ++k, ++ci)
+            float sw = 16.0f;
+            for (int idx : sec.params) sw += weight (idx) * cw;
+            const int swi = (int) std::round (sw);
+            sec.bounds = { (int) std::round (x), y, swi, ROW };
+            float cx = x + 8.0f;
+            for (size_t k = 0; k < sec.params.size(); ++k, ++ci)
             {
                 auto& c = *controls[ci];
-                const int cx = (int) std::round (x + 8 + k * cw), cy = y + 22, w = (int) cw;
-                if (c.choice) c.combo->setBounds (cx + 3, cy + 18, w - 6, 26);
-                else c.slider->setBounds (cx, cy, w, 70);
-                c.label->setBounds (cx - 4, cy + 70, w + 8, 16);
+                const float wf = weight (c.index) * cw;
+                const int ix = (int) std::round (cx), w = (int) std::round (cx + wf) - ix, cy = y + 22;
+                if (c.choice) c.combo->setBounds (ix + 3, cy + 18, w - 6, 26);
+                else c.slider->setBounds (ix, cy, w, 70);
+                c.label->setBounds (ix - 4, cy + 70, w + 8, 16);
+                cx += wf;
             }
-            x += (float) sw + GAP;
+            x += (float) swi + GAP;
         }
         if (r == 3)
         {

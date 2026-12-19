@@ -260,6 +260,8 @@ void AetherProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
     state.setProperty ("program", currentProgram, nullptr);
+    if (uiScale.load() > 0.0f)
+        state.setProperty ("uiScale", uiScale.load(), nullptr);
     if (auto xml = state.createXml()) copyXmlToBinary (*xml, destData);
 }
 
@@ -270,6 +272,9 @@ void AetherProcessor::setStateInformation (const void* data, int sizeInBytes)
         {
             auto vt = juce::ValueTree::fromXml (*xml);
             currentProgram = vt.getProperty ("program", 0);
+            if (vt.hasProperty ("uiScale"))
+                uiScale = (float) vt.getProperty ("uiScale");
+            vt.removeProperty ("uiScale", nullptr);
             apvts.replaceState (vt);
         }
 }
