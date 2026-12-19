@@ -57,6 +57,17 @@ if(MSVC)
     target_compile_options(DF8 PRIVATE /utf-8)
 endif()
 
+# 同梱の音色（Voices/Factory/*.df8）をプラグインに埋め込む。起動時に Documents の Voices\Factory へ書き出す（AD-6 と同じ）
+file(GLOB DF8_FACTORY_VOICES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Voices/Factory/*.df8")
+if(DF8_FACTORY_VOICES)
+    juce_add_binary_data(DF8FactoryVoices
+        HEADER_NAME FactoryVoicesData.h
+        NAMESPACE FactoryVoicesData
+        SOURCES ${DF8_FACTORY_VOICES})
+    target_link_libraries(DF8 PUBLIC DF8FactoryVoices)
+    target_compile_definitions(DF8 PUBLIC DF8_HAS_FACTORY_VOICES=1)
+endif()
+
 target_link_libraries(DF8
     PRIVATE
         juce::juce_audio_utils
@@ -71,4 +82,13 @@ add_executable(DF8EngineTest tests/EngineTest.cpp)
 target_include_directories(DF8EngineTest PRIVATE Source)
 if(MSVC)
     target_compile_options(DF8EngineTest PRIVATE /utf-8)
+endif()
+
+# 音色のライブラリーの検査（ファイル形式・保存と読み込み・元に戻す・一覧・整理・同梱の音色）。
+# 一時フォルダーだけを使い、本物の Documents と settings.json には書き込まない
+add_executable(DF8LibraryTest tests/LibraryTest.cpp)
+target_include_directories(DF8LibraryTest PRIVATE Source)
+target_link_libraries(DF8LibraryTest PRIVATE DF8 juce::juce_audio_formats)  # AD-6 の DiapasonRender と同じつなぎ方
+if(MSVC)
+    target_compile_options(DF8LibraryTest PRIVATE /utf-8)
 endif()

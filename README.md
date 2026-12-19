@@ -10,7 +10,17 @@
 - ボイス：Poly / Unison（8ボイス重ね、デチューン・ステレオ拡がり付き）/ Mono（レガート・グライド）
 - エフェクト：BBD風コーラス（I / II / I+II）、ピンポン・ディレイ、ドライブ
 - 内部は2倍オーバーサンプリングで、47タップのFIRで間引き
-- ファクトリープリセット8種（DAWのプログラム一覧に出ます）、ランダム生成、MIDI（ノート、ベロシティ、ピッチベンド、モジュレーションホイール、サステイン）
+- 同梱の音色7種（DAWのプログラム一覧にも Init と並んで出ます）、ランダム生成、元に戻す / やり直し（Ctrl+Z / Ctrl+Y）、MIDI（ノート、ベロシティ、ピッチベンド、モジュレーションホイール、サステイン）
+
+## 音色のライブラリー
+AD-6 と同じ作りです。
+- 音色は 1 つ 1 ファイルの `.df8`（UTF-8 の JSON）。名前・カテゴリー・タグ・メモと、全パラメーターの値（つまみに出る単位。選択式は表示名）が入ります。パラメーターが増えても古いファイルを読めます（足りない値は初期値、知らない値は無視、範囲外は範囲内に収めて、読み込みの知らせに数を出します）
+- 置き場所は `Documents\Etudes ouvertes\DF-8\Voices`。その直下のフォルダー 1 つがバンク 1 つです。Library の「Change Folder」で別のフォルダーも選べます（`%APPDATA%\Etudes ouvertes\DF-8\settings.json` に覚えます）
+- 上の帯：音色名（クリックで Library のページ）、Open / Save / Save As / Init、Undo / Redo。音色名の「*」は、読み込み・保存のあとに編集したしるしです。編集中に別の音色を開こうとすると、保存するか確かめます
+- Library のページ：バンク・音色の一覧（並べ替え）・検索・カテゴリーとタグでの絞り込み。クリックか上下キーで読み込みます。下の段（OUTPUT と鍵盤）はそのまま弾けます
+- Organize：2 列でバンクの間を移動・コピー、カテゴリーやタグをまとめて設定、ごみ箱へ削除、バンクの作成・名前変更・削除、タグの候補（`tags.json`）の管理
+- 同梱の音色はリポジトリの `Voices/Factory` にあり、プラグインに埋め込みます。起動時に `Voices\Factory` へ書き出し、更新で版が変わった音色だけ上書きします（消した音色は戻しません）。Factory の音色を直したら、別のバンクに保存してください
+- DAW のプロジェクトには、値のほか音色名とファイルの場所、「*」の状態も保存します（開くときに `.df8` は読み直しません）
 
 ## ビルド（Windows）
 構成は AD-6・BZ-16 と同じです。JUCE 9.0.6 は `external/JUCE` にサブモジュールとして入っています。
@@ -18,14 +28,18 @@
 ```powershell
 git submodule update --init
 cmake -S . -B build -G "Visual Studio 18 2026" -A x64
-cmake --build build --config Release --target DF8_VST3 DF8_Standalone DF8EngineTest
+cmake --build build --config Release --target DF8_VST3 DF8_Standalone DF8EngineTest DF8LibraryTest
 ```
+
+`cmake` が見つからないときは、スタートメニューの「Developer PowerShell for VS 2026」から実行します。
 
 成果物は `build/DF8_artefacts/Release/VST3/DF-8.vst3` と `build/DF8_artefacts/Release/Standalone/DF-8.exe` です。
 インストールするときは、管理者の PowerShell で `scripts/install_vst3.ps1` を実行します（`VST3\Etudes ouvertes` に写します）。
 
 ## テスト
 `build/Release/DF8EngineTest.exe` は、どのフィルターモデルとボイスモードでも NaN やクリップが出ないことを確かめ、処理速度も測ります（JUCE を使いません）。
+
+`build/Release/DF8LibraryTest.exe` は、音色のライブラリーを確かめます（ファイル形式、保存と読み込み、「*」、元に戻す、DAW の状態、一覧・絞り込み・整理、同梱の音色の書き出し、画面の確認と保存の流れ）。作業フォルダー（`DF8LibraryTest.exe out` のように渡す。省略すると一時フォルダー）だけを使い、本物の `Documents` と `settings.json` には書き込みません。画面の図（PNG）も作業フォルダーに書き出します。全部通れば終了コード 0 です。
 
 ## ライセンス
 DF-8 は [GNU Affero General Public License v3](LICENSE)（AGPLv3）で公開するフリーソフトウェアです。無料で使え、改変・再配布もできます。改変したものを配るときは、同じ AGPLv3 でソースも公開してください。DF-8 で作った音や音色は、ご自由にお使いください。

@@ -1,5 +1,8 @@
 #pragma once
 #include "PluginProcessor.h"
+#include "LibraryView.h"
+#include "VoiceSaveDialog.h"
+#include "VoiceConfirmDialog.h"
 
 class DF8Look : public juce::LookAndFeel_V4
 {
@@ -29,10 +32,30 @@ public:
     ~DF8Editor() override;
     void paint (juce::Graphics&) override;
     void resized() override;  // 大きさから拡大率を決め、中身を配置する
+    bool keyPressed (const juce::KeyPress&) override;
+    void mouseDown (const juce::MouseEvent&) override;
 
     static constexpr int kWidth = 1260, kHeight = 604;  // 拡大率 100% の大きさ
     static constexpr float kMinScale = 0.6f, kMaxScale = 2.0f;
     void setUiScale (float scale);  // 範囲（と画面の大きさ）に収めて大きさを変える
+
+    // 音色ファイル（AD-6 と同じ流れ）。編集中なら、手放す前に確認を出す
+    void setLibraryShown (bool shown);
+    bool isLibraryShown() const { return library.isVisible(); }
+    void saveVoice();     // 上書き保存。ファイルがない・Factory の音色なら Save As
+    void saveVoiceAs();
+    void openVoiceFile(); // ファイルを選ぶ画面
+    void initVoiceWithConfirm();
+    void openVoiceWithConfirm (const juce::File& file);
+    void undoOrRedo (bool redo);
+    void updateVoiceLabel();  // 音色名と「*」を今の音色に合わせる（タイマーからも）
+
+    // 確認用ツール向け
+    LibraryView& getLibrary() { return library; }
+    VoiceSaveDialog& getSaveDialog() { return saveDialog; }
+    VoiceConfirmDialog& getConfirmDialog() { return confirmDialog; }
+    juce::String getVoiceLabelText() const { return voiceNameLabel.getText(); }
+    juce::String getStatusText() const { return statusText; }
 
 private:
     // 中身はすべてここに置き、拡大率は setTransform でかける（AD-6 と同じ）
@@ -51,7 +74,7 @@ private:
 
     struct Control
     {
-        int index = 0;
+        int index = 0, section = 0;
         bool choice = false;
         std::unique_ptr<juce::Slider> slider;
         std::unique_ptr<juce::ComboBox> combo;
@@ -60,11 +83,20 @@ private:
         std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> cAtt;
     };
     struct Section { juce::String title; std::vector<int> params; juce::Rectangle<int> bounds; };
+    static constexpr int kLibrarySections = 9;  // Library のページでは、上の 3 段（OUTPUT の段より前）を Library で覆う
 
     void timerCallback() override;
+    void setStatus (const juce::String& text);
+    void confirmDiscard (const juce::String& saveText, const juce::String& discardText,
+                         std::function<void()> action, std::function<void()> cancelled = {});
+    void saveThen (std::function<void()> action, std::function<void()> cancelled);
+    void chooseLibraryVoice (const juce::File& file);
+    void loadLibraryVoice (const juce::File& file);
+    bool dialogShowing() const { return saveDialog.isVisible() || confirmDialog.isVisible(); }
 
     DF8Processor& proc;
     DF8Look look;
+    juce::TooltipWindow tooltipWindow { this, 700 };  // つまみの正式名や、ボタン・音色名の説明
     Content content;
     float uiScale = 1.0f, savedScale = -1.0f;
     bool settingSize = false;
@@ -72,12 +104,26 @@ private:
     juce::ComboBox scaleBox;
     std::vector<Section> sections;
     std::vector<std::unique_ptr<Control>> controls;
-    juce::ComboBox presetBox;
-    juce::TextButton randomButton { "Random" }, panicButton { "Panic" };
+    juce::Label voiceNameLabel;
+    juce::TextButton libraryButton { "Library" }, openButton { "Open" }, saveButton { "Save" }, saveAsButton { "Save As" },
+        initButton { "Init" }, undoButton { "Undo" }, redoButton { "Redo" },
+        randomButton { "Random" }, panicButton { "Panic" };
     Scope scope;
     juce::MidiKeyboardComponent keyboard;
-    juce::Rectangle<int> ledArea;
+    juce::Rectangle<int> ledArea, statusArea;
     int lastStates[df8::Engine::N] {};
+
+    LibraryView library;
+    VoiceSaveDialog saveDialog;
+    VoiceConfirmDialog confirmDialog;
+    std::unique_ptr<juce::FileChooser> fileChooser;
+    std::function<void()> pendingAction, pendingCancel;  // 確認の先の動作
+    std::function<void()> afterSave, afterSaveCancel;    // 確認から Save As を開いたときの先の動作
+    juce::File pendingLoad;                              // Library で選んだ、確認待ちの音色
+    juce::String statusText;
+    int statusTicks = 0;
+    int shownVoiceVersion = -1, shownHistoryVersion = -1;
+    bool shownVoiceModified = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DF8Editor)
 };

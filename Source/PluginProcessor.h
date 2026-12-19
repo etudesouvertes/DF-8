@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "SynthEngine.h"
+#include "VoiceFile.h"
 
 struct ParamDef
 {
@@ -14,15 +15,19 @@ struct ParamDef
 
 const std::array<ParamDef, pid::NUM>& paramDefs();
 
-class DF8Processor : public juce::AudioProcessor
+class DF8Processor : public juce::AudioProcessor,
+                     private juce::AudioProcessorParameter::Listener,
+                     private juce::AsyncUpdater
 {
 public:
     DF8Processor();
+    ~DF8Processor() override;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    using AudioProcessor::processBlock;
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
@@ -33,8 +38,10 @@ public:
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 3.0; }
 
-    int getNumPrograms() override;
-    int getCurrentProgram() override { return currentProgram; }
+    // DAW のプログラム一覧: 0 = Init、1〜 = 同梱の音色（埋め込んだもの。カテゴリー順・名前順）。AD-6 と同じ。
+    //   今と同じ番号を選んだときは何もしない（プロジェクトを開いたときに調整した音を上書きしない）
+    int getNumPrograms() override { return 1 + (int) factoryPrograms.size(); }
+    int getCurrentProgram() override { return currentProgram.load(); }
     void setCurrentProgram (int index) override;
     const juce::String getProgramName (int index) override;
     void changeProgramName (int, const juce::String&) override {}
@@ -42,7 +49,28 @@ public:
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
-    void randomise();
+    void randomise();   // 元に戻すは 1 回分
+    void initVoice();   // 全パラメーターを初期値へ。音色名は Init
+
+    // 今の音色（名前・カテゴリー・タグ・メモと、つながっている .df8 ファイル）。メッセージスレッドから使う
+    VoiceFile::Info getVoiceInfo() const;
+    juce::File getVoiceFile() const;
+    int getVoiceVersion() const { return voiceVersion.load(); }  // 音色の情報が変わるたびに増える
+    bool isVoiceModified() const;                                // 読み込み・保存のあとに編集したか
+    bool saveVoice (const juce::File& file, const VoiceFile::Info& info, juce::String& message);
+    bool loadVoice (const juce::File& file, juce::String& message);
+    // 整理画面でファイルが動いた・消えた（file が空）・情報欄が書き換わった。編集中かどうかはそのまま
+    void relinkVoice (const juce::File& file, const VoiceFile::Info* info);
+
+    // 元に戻す / やり直し（メッセージスレッドから使う。AD-6 と同じ）。
+    //   画面のつまみなどの操作（ジェスチャー）1 回、音色の読み込み・Init・Random が 1 回分。
+    //   変わった値だけを覚える。音色の読み込みなどは、音色名やファイルとのつながりも戻す
+    bool canUndo() const { return ! undoSteps.empty(); }
+    bool canRedo() const { return ! redoSteps.empty(); }
+    bool undo();
+    bool redo();
+    void clearHistory();
+    int getHistoryVersion() const { return historyVersion.load(); }  // 履歴が変わるたびに増える
 
     juce::AudioProcessorValueTreeState apvts;
     juce::MidiKeyboardState keyboardState;
@@ -53,15 +81,72 @@ public:
     std::atomic<int> scopePos { 0 };
     std::atomic<int> voiceStates[df8::Engine::N] {};
     std::atomic<float> uiScale { 0.0f };  // 画面の拡大率（0 = まだ決めていない）。状態に保存する
+    std::atomic<bool> libraryShown { false };  // Library のページを開いているか（画面を作り直しても戻す。保存はしない）
+
+    static constexpr const char* kStartupVoice = "SEM Brass.df8";  // 起動したときの音色（同梱の音色のファイル名）
 
 private:
     df8::Engine engine;
     std::array<std::atomic<float>*, pid::NUM> raw {};
     juce::AudioBuffer<float> temp;
-    int currentProgram = 0;
 
     void handleMidi (const juce::MidiMessage& m);
     void setParam (int index, float value);
+    void randomiseValues();
+
+    // 今の音色
+    void setCurrentVoice (const VoiceFile::Info& info, const juce::File& file, bool modified);
+    void applyParsedVoice (VoiceFile::Parsed& parsed, const juce::File& file);
+    std::vector<float> allParameterValues() const;  // 全パラメーターの 0〜1 の値（全部が音色に入る）
+    juce::CriticalSection voiceLock;
+    VoiceFile::Info voiceInfo;
+    juce::File voiceFile;
+    std::vector<float> voiceSnapshot;  // 読み込み・保存したときの値（編集したかの判定用）
+    bool voiceModifiedFlag = false;    // 状態の復元時に「編集済み」だったもの
+    std::atomic<int> voiceVersion { 0 };
+
+    // DAW のプログラム一覧
+    struct FactoryProgram
+    {
+        juce::String name, category, fileName;
+        const char* data = nullptr;
+        int size = 0;
+    };
+    std::vector<FactoryProgram> factoryPrograms;
+    std::atomic<int> currentProgram { 0 }, pendingProgram { -1 };
+    void loadFactoryPrograms();
+    void applyProgram (int index);
+    void handleAsyncUpdate() override;
+
+    // 元に戻す / やり直し
+    struct VoiceIdentity
+    {
+        VoiceFile::Info info;
+        juce::File file;
+        std::vector<float> snapshot;
+        bool modifiedFlag = false;
+    };
+    struct HistoryStep
+    {
+        struct Change { int index; float before, after; };  // getParameters() の番号と 0〜1 の値
+        std::vector<Change> changes;
+        bool voiceChange = false;
+        VoiceIdentity before, after;
+    };
+    static constexpr size_t kMaxHistory = 100;
+    std::vector<HistoryStep> undoSteps, redoSteps;
+    std::vector<float> stepStartValues;
+    VoiceIdentity stepStartIdentity;
+    int stepDepth = 0;
+    bool stepVoiceChange = false, applyingHistory = false;
+    std::atomic<int> historyVersion { 0 };
+    void beginStep (bool voiceChange);
+    void endStep();
+    VoiceIdentity currentIdentity() const;
+    void restoreIdentity (const VoiceIdentity& id);
+    void applyStep (const HistoryStep& step, bool backwards);
+    void parameterValueChanged (int, float) override {}
+    void parameterGestureChanged (int, bool gestureIsStarting) override;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DF8Processor)
 };

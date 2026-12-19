@@ -1,0 +1,542 @@
+// 音色のライブラリーの検査（DF8LibraryTest）。
+// 一時フォルダーだけを使い、本物の Documents\Etudes ouvertes\DF-8 と settings.json には書き込まない。
+// 使い方: DF8LibraryTest [作業フォルダー]（省略すると一時フォルダー）。全部通れば終了コード 0
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+#include "FactoryVoices.h"
+#include <iostream>
+
+namespace
+{
+int failures = 0;
+
+void check (const juce::String& name, bool pass, const juce::String& detail = {})
+{
+    if (! pass)
+        ++failures;
+    std::cout << (pass ? "OK  " : "NG  ") << name << (detail.isNotEmpty() ? ": " + detail : juce::String()) << "\n";
+}
+
+juce::RangedAudioParameter& param (DF8Processor& p, const char* id)
+{
+    return *p.apvts.getParameter (id);
+}
+
+void setValue (DF8Processor& p, const char* id, float value)
+{
+    auto& rp = param (p, id);
+    rp.setValueNotifyingHost (rp.convertTo0to1 (value));
+}
+
+// 画面のつまみの操作と同じ（ジェスチャーで囲む）
+void turn (DF8Processor& p, const char* id, float value)
+{
+    auto& rp = param (p, id);
+    rp.beginChangeGesture();
+    rp.setValueNotifyingHost (rp.convertTo0to1 (value));
+    rp.endChangeGesture();
+}
+
+float value (DF8Processor& p, const char* id)
+{
+    return p.apvts.getRawParameterValue (id)->load();
+}
+
+std::vector<float> values (DF8Processor& p)
+{
+    std::vector<float> v;
+    for (auto* x : p.getParameters())
+        v.push_back (x->getValue());
+    return v;
+}
+
+float maxDiff (const std::vector<float>& a, const std::vector<float>& b)
+{
+    float d = a.size() == b.size() ? 0.0f : 1.0f;
+    for (size_t i = 0; i < a.size() && i < b.size(); ++i)
+        d = juce::jmax (d, std::abs (a[i] - b[i]));
+    return d;
+}
+
+juce::File shotFolder;  // 画面の図の書き出し先
+
+void shot (juce::Component& c, const char* name)
+{
+    const auto png = shotFolder.getChildFile (juce::String (name) + ".png");
+    png.deleteFile();
+    if (auto os = png.createOutputStream())
+        juce::PNGImageFormat().writeImageToStream (c.createComponentSnapshot (c.getLocalBounds()), *os);
+    std::cout << "PNG " << png.getFullPathName() << "\n";
+}
+
+juce::String writeVoiceText (const juce::String& params, const juce::String& head = "\"format\": \"DF-8 Voice\", \"version\": 1, \"name\": \"T\"")
+{
+    return "{ " + head + ", \"params\": { " + params + " } }";
+}
+
+//==============================================================================
+void fileFormatTest (const juce::File& root)
+{
+    std::cout << "\n== File format, save / load, modified flag, undo ==\n";
+    DF8Processor p;
+    juce::String msg;
+
+    // 同梱の音色とプログラム一覧
+    juce::StringArray names;
+    for (int i = 0; i < p.getNumPrograms(); ++i)
+        names.add (p.getProgramName (i));
+    check ("Program list = Init + 7 factory voices, sorted by category then name",
+           names == juce::StringArray { "Init", "Brass: SEM Brass", "Pad: Analog Pad", "Keys: SEM Notch Funk", "Bass: Ladder Bass",
+                                        "Lead: Sync Lead", "Lead: Unison Monster", "Bell: Poly Mod Bell" },
+           names.joinIntoString (", "));
+    check ("Starts with SEM Brass, unmodified, no undo history",
+           p.getVoiceInfo().name == "SEM Brass" && ! p.isVoiceModified() && ! p.canUndo(), p.getVoiceInfo().name);
+    check ("SEM Brass values come from the file", std::abs (value (p, "fc") - 520.0f) < 0.01f && (int) value (p, "ft") == 2,
+           juce::String (value (p, "fc")));
+
+    int badFactory = 0;
+    for (const auto& item : FactoryVoices::embedded())
+    {
+        VoiceFile::Parsed parsed;
+        juce::String error;
+        if (! VoiceFile::parse (juce::String::fromUTF8 (item.data, item.size), p, parsed, error)
+            || parsed.missing + parsed.invalid + parsed.unknown != 0 || parsed.newerVersion
+            || parsed.info.category.isEmpty() || parsed.info.name + VoiceFile::kExtension != item.fileName)
+            ++badFactory;
+    }
+    check ("Every factory voice has all values, a category, and a file name matching its name",
+           badFactory == 0 && FactoryVoices::embedded().size() == 7, juce::String (badFactory) + " bad");
+
+    // 保存して読み直すと同じ値
+    p.randomise();
+    VoiceFile::Info info;
+    info.name = "Round Trip";
+    info.category = "Lead";
+    info.tags = { "Bright", "My Tag" };
+    info.comment = "line 1\nline 2";
+    const auto file = root.getChildFile ("Round Trip.df8");
+    const bool saved = p.saveVoice (file, info, msg);
+    const auto before = values (p);
+    check ("Save writes the file and clears the modified flag", saved && file.existsAsFile() && ! p.isVoiceModified(), msg);
+    check ("Saved info: created and modified dates", p.getVoiceInfo().created.isNotEmpty() && p.getVoiceInfo().modified.isNotEmpty());
+    p.initVoice();
+    check ("Init: name Init, all defaults, no file", p.getVoiceInfo().name == "Init" && p.getVoiceFile() == juce::File()
+                                                     && std::abs (value (p, "fc") - 1400.0f) < 0.01f);
+    const bool loaded = p.loadVoice (file, msg);
+    check ("Load gives the same values", loaded && maxDiff (before, values (p)) < 1.0e-4f, juce::String (maxDiff (before, values (p))));
+    const auto li = p.getVoiceInfo();
+    check ("Load gives the same info", li.name == "Round Trip" && li.category == "Lead" && li.tags == juce::StringArray { "Bright", "My Tag" }
+                                           && li.comment == "line 1\nline 2" && p.getVoiceFile() == file,
+           li.name + " / " + li.category + " / " + li.tags.joinIntoString (","));
+    check ("Load message has no warnings", msg == "Loaded: Round Trip.df8", msg);
+
+    const auto json = juce::JSON::parse (file.loadFileAsString());
+    check ("File: format, version, app, choices as text", json.getProperty ("format", {}).toString() == "DF-8 Voice"
+                                                              && (int) json.getProperty ("version", 0) == 1
+                                                              && json.getProperty ("app", {}).toString().startsWith ("DF-8 ")
+                                                              && json.getProperty ("params", {}).getProperty ("ft", {}).isString(),
+           json.getProperty ("params", {}).getProperty ("ft", {}).toString());
+
+    // 編集したか（値を戻すと * も消える）
+    const float fc = value (p, "fc");
+    setValue (p, "fc", 3000.0f);
+    const bool modified = p.isVoiceModified();
+    setValue (p, "fc", fc);
+    check ("Modified after an edit, not after setting it back", modified && ! p.isVoiceModified());
+
+    // 読めないファイル
+    VoiceFile::Parsed parsed;
+    juce::String error;
+    check ("Not JSON is refused", ! VoiceFile::parse ("{ broken", p, parsed, error) && error == "Not readable as JSON", error);
+    check ("Other format is refused", ! VoiceFile::parse ("{\"format\": \"Diapason Voice\", \"params\": {}}", p, parsed, error)
+                                          && error == "Not a DF-8 voice file", error);
+    check ("No params is refused", ! VoiceFile::parse ("{\"format\": \"DF-8 Voice\"}", p, parsed, error) && error == "No parameters", error);
+
+    // 足りない・知らない・読めない値、範囲外、新しい版
+    const auto odd = root.getChildFile ("Odd.df8");
+    odd.replaceWithText (writeVoiceText ("\"fc\": 99999, \"ft\": \"SEM\", \"o1w\": 2, \"fr\": \"loud\", \"future\": 1",
+                                         "\"format\": \"DF-8 Voice\", \"version\": 7, \"name\": \"\""));
+    const bool oddLoaded = p.loadVoice (odd, msg);
+    check ("Missing values default, unknown ignored, unreadable default, out of range clamped, choice by text or index",
+           oddLoaded && std::abs (value (p, "fc") - 20000.0f) < 1.0f && (int) value (p, "ft") == 2 && (int) value (p, "o1w") == 2
+               && std::abs (value (p, "fr") - 0.2f) < 1.0e-4f && std::abs (value (p, "o2f") - 7.0f) < 1.0e-4f,
+           msg);
+    check ("Load message counts them", msg.contains ("newer file format") && msg.contains ("54 missing") && msg.contains ("1 unreadable")
+                                           && msg.contains ("1 unknown"), msg);
+    check ("Empty name falls back to the file name", p.getVoiceInfo().name == "Odd", p.getVoiceInfo().name);
+
+    // 元に戻す: 読み込みは 1 回分で、音色名とファイルも戻る
+    p.clearHistory();
+    p.loadVoice (file, msg);
+    const auto afterLoad = values (p);
+    p.loadVoice (odd, msg);
+    check ("Undo of a load brings back values, name and file",
+           p.undo() && maxDiff (afterLoad, values (p)) < 1.0e-6f && p.getVoiceInfo().name == "Round Trip" && p.getVoiceFile() == file
+               && ! p.isVoiceModified());
+    check ("Redo of a load", p.redo() && p.getVoiceInfo().name == "Odd" && p.getVoiceFile() == odd);
+    p.undo();
+    const float fcBefore = value (p, "fc");
+    turn (p, "fc", 5000.0f);
+    const bool turned = p.isVoiceModified();
+    check ("A knob gesture is one undo step and marks the voice",
+           turned && p.undo() && std::abs (value (p, "fc") - fcBefore) < 0.01f && ! p.isVoiceModified());
+    const auto beforeRandom = values (p);
+    p.randomise();
+    check ("Random is one undo step", p.undo() && maxDiff (beforeRandom, values (p)) < 1.0e-6f);
+    p.initVoice();
+    check ("Init is one undo step", p.undo() && p.getVoiceInfo().name == "Round Trip");
+
+    // DAW のプログラム
+    p.setCurrentProgram (4);
+    check ("Choosing a program loads the factory voice", p.getVoiceInfo().name == "Ladder Bass" && p.getCurrentProgram() == 4
+                                                             && (int) value (p, "vm") == 2, p.getVoiceInfo().name);
+    p.setCurrentProgram (0);
+    check ("Program 0 is Init", p.getVoiceInfo().name == "Init" && p.getCurrentProgram() == 0);
+}
+
+//==============================================================================
+void stateTest (const juce::File& root)
+{
+    std::cout << "\n== DAW state ==\n";
+    juce::String msg;
+    DF8Processor a;
+    VoiceFile::Info info;
+    info.name = "State Voice";
+    info.category = "Pad";
+    info.tags = { "Warm" };
+    const auto file = root.getChildFile ("State Voice.df8");
+    a.saveVoice (file, info, msg);
+    setValue (a, "fr", 0.77f);  // 保存のあとに編集
+    a.uiScale = 1.25f;
+    juce::MemoryBlock mb;
+    a.getStateInformation (mb);
+
+    DF8Processor b;
+    b.setStateInformation (mb.getData(), (int) mb.getSize());
+    check ("Values come back", maxDiff (values (a), values (b)) < 1.0e-6f);
+    check ("Name, category, tags, file and the modified mark come back",
+           b.getVoiceInfo().name == "State Voice" && b.getVoiceInfo().category == "Pad" && b.getVoiceInfo().tags == juce::StringArray { "Warm" }
+               && b.getVoiceFile() == file && b.isVoiceModified(),
+           b.getVoiceInfo().name);
+    check ("Window size comes back, history is cleared", std::abs (b.uiScale.load() - 1.25f) < 1.0e-6f && ! b.canUndo());
+    check ("The .df8 file is not read again (the project keeps its own values)", std::abs (value (b, "fr") - 0.77f) < 1.0e-4f);
+
+    // ライブラリーより前の状態（"program" だけ）と、旧仮称 Aether-8 の状態
+    for (const char* tag : { "DF8", "AETHER" })
+    {
+        juce::XmlElement xml (tag);
+        xml.setAttribute ("program", 4);
+        auto* p = xml.createNewChildElement ("PARAM");
+        p->setAttribute ("id", "fc");
+        p->setAttribute ("value", 850.0);
+        juce::MemoryBlock old;
+        juce::AudioProcessor::copyXmlToBinary (xml, old);
+        DF8Processor c;
+        c.setStateInformation (old.getData(), (int) old.getSize());
+        check (juce::String ("Old state (") + tag + ") gets the old preset name, not modified, no file",
+               c.getVoiceInfo().name == "Analog Pad" && ! c.isVoiceModified() && c.getVoiceFile() == juce::File()
+                   && std::abs (value (c, "fc") - 850.0f) < 0.01f && c.getCurrentProgram() == 0,
+               c.getVoiceInfo().name + " " + juce::String (value (c, "fc")));
+    }
+}
+
+//==============================================================================
+struct V { const char* path; const char* name; const char* category; std::vector<const char*> tags; const char* comment; };
+
+void makeLibrary (DF8Processor& p, const juce::File& root)
+{
+    root.deleteRecursively();
+    root.createDirectory();
+    const V voices[] = {
+        { "Soft Brass.df8",              "Soft Brass",  "Brass", { "Bright", "Fat" }, "" },
+        { "Brass/Big Brass.df8",         "Big Brass",   "Brass", { "Fat" }, "wide unison" },
+        { "Brass/old/Old Brass.df8",     "Old Brass",   "Brass", { "WIP" }, "" },
+        { "Pads/Warm Pad.df8",           "Warm Pad",    "Pad",   { "Warm", "Slow Attack" }, "" },
+        { "Pads/Glass Pad.df8",          "Glass Pad",   "Pad",   { "Bright", "Metallic", "Own Tag" }, "" },
+        { "Keys/Clav 1.df8",             "Clav 1",      "Keys",  { "Bright" }, "from the SEM notch" },
+        { "Keys/Clav 10.df8",            "Clav 10",     "Keys",  {}, "" },
+        { "Keys/Clav 2.df8",             "Clav 2",      "Keys",  {}, "" },
+    };
+    juce::String msg;
+    for (const auto& v : voices)
+    {
+        p.initVoice();
+        VoiceFile::Info info;
+        info.name = v.name;
+        info.category = v.category;
+        for (auto* t : v.tags)
+            info.tags.add (t);
+        info.comment = v.comment;
+        p.saveVoice (root.getChildFile (v.path), info, msg);
+    }
+    root.getChildFile ("Empty").createDirectory();
+    root.getChildFile ("Pads/broken.df8").replaceWithText ("{ broken");
+    root.getChildFile ("Pads/readme.txt").replaceWithText ("not a voice");
+}
+
+void libraryTest (const juce::File& root)
+{
+    std::cout << "\n== Library: scan, filter, sort, rewrite, transfer ==\n";
+    DF8Processor p;
+    makeLibrary (p, root);
+
+    const auto c = VoiceLibrary::scan (root);
+    check ("Voices found (broken one counted as unreadable)", c.entries.size() == 8 && c.unreadable == 1,
+           juce::String ((int) c.entries.size()) + " / " + juce::String (c.unreadable));
+    check ("Banks = folders directly inside (empty ones too)", c.banks == juce::StringArray { "Brass", "Empty", "Keys", "Pads" },
+           c.banks.joinIntoString (","));
+    auto find = [&] (const char* name) -> const VoiceLibrary::Entry*
+    {
+        for (const auto& e : c.entries)
+            if (e.info.name == name)
+                return &e;
+        return nullptr;
+    };
+    check ("Deeper folders belong to their top bank", find ("Old Brass") != nullptr && find ("Old Brass")->bank == "Brass");
+    check ("Files directly inside are Unsorted", find ("Soft Brass") != nullptr && find ("Soft Brass")->bank.isEmpty());
+
+    auto names = [&] (const VoiceLibrary::Filter& f, VoiceLibrary::SortColumn col = VoiceLibrary::SortColumn::name, bool fwd = true)
+    {
+        std::vector<const VoiceLibrary::Entry*> list;
+        for (const auto& e : c.entries)
+            if (f.matches (e))
+                list.push_back (&e);
+        VoiceLibrary::sort (list, col, fwd);
+        juce::StringArray n;
+        for (auto* e : list)
+            n.add (e->info.name);
+        return n;
+    };
+    VoiceLibrary::Filter f;
+    f.allBanks = false;
+    f.bank = "Keys";
+    check ("Bank filter, natural name order", names (f) == juce::StringArray { "Clav 1", "Clav 2", "Clav 10" }, names (f).joinIntoString (","));
+    f = {};
+    f.categories = { "Pad", "Brass" };
+    check ("Categories: any of", names (f).size() == 5, names (f).joinIntoString (","));
+    f = {};
+    f.tags = { "Bright", "Metallic" };
+    check ("Tags: all of", names (f) == juce::StringArray { "Glass Pad" }, names (f).joinIntoString (","));
+    f = {};
+    f.text = "sem NOTCH";
+    check ("Search covers the comment, ignores case", names (f) == juce::StringArray { "Clav 1" }, names (f).joinIntoString (","));
+    f = {};
+    const auto byCat = names (f, VoiceLibrary::SortColumn::category, false);
+    check ("Sort by category, reversed (ties by name)", byCat[0] == "Glass Pad" && byCat[1] == "Warm Pad", byCat.joinIntoString (","));
+
+    // 情報欄だけの書き換え
+    const auto glass = root.getChildFile ("Pads/Glass Pad.df8");
+    auto text = juce::JSON::parse (glass.loadFileAsString());
+    text.getDynamicObject()->setProperty ("extra", "keep me");
+    glass.replaceWithText (VoiceFile::toText (text));
+    const auto paramsBefore = juce::JSON::toString (text.getProperty ("params", {}));
+    VoiceFile::Info out;
+    const bool rewritten = VoiceLibrary::rewriteInfo (glass, [] (VoiceFile::Info& i) { i.category = "Bell"; i.tags.add ("warm"); });
+    const auto after = juce::JSON::parse (glass.loadFileAsString());
+    check ("rewriteInfo changes only the info; params and unknown keys stay; tags normalised when read",
+           rewritten && VoiceFile::readInfo (glass, out) && out.category == "Bell" && out.tags.contains ("Warm")
+               && after.getProperty ("extra", {}).toString() == "keep me"
+               && juce::JSON::toString (after.getProperty ("params", {})) == paramsBefore,
+           out.tags.joinIntoString (","));
+
+    // コピー・移動
+    const auto keys = root.getChildFile ("Keys");
+    auto r = VoiceLibrary::transfer (root.getChildFile ("Keys/Clav 2.df8"), keys, false, true);
+    check ("Copy into the same bank makes a numbered duplicate with the name inside updated",
+           r.ok && r.to.getFileName() == "Clav 3.df8" && r.info.name == "Clav 3" && VoiceFile::readInfo (r.to, out) && out.name == "Clav 3",
+           r.to.getFileName());
+    r = VoiceLibrary::transfer (root.getChildFile ("Soft Brass.df8"), root.getChildFile ("Brass"), true, false);
+    check ("Move into a bank", r.ok && ! root.getChildFile ("Soft Brass.df8").exists() && root.getChildFile ("Brass/Soft Brass.df8").existsAsFile());
+    check ("Legal bank names", VoiceLibrary::isLegalBankName ("My Bank") && ! VoiceLibrary::isLegalBankName ("a/b") && ! VoiceLibrary::isLegalBankName (".."));
+    VoiceFile::folderOverride() = root;
+    check ("Only empty banks can be deleted", VoiceLibrary::isBankEmpty ("Empty") && ! VoiceLibrary::isBankEmpty ("Keys"));
+}
+
+//==============================================================================
+void factoryTest (const juce::File& root)
+{
+    std::cout << "\n== Factory voices ==\n";
+    VoiceFile::folderOverride() = root.getChildFile ("Voices");
+    AppSettings::fileOverride() = root.getChildFile ("settings.json");
+    root.deleteRecursively();
+    const auto items = FactoryVoices::embedded();
+    const auto dir = FactoryVoices::folder();
+    check ("First install writes every voice", FactoryVoices::install (items) == 7 && dir.findChildFiles (juce::File::findFiles, false).size() == 7);
+    check ("Second install writes nothing", FactoryVoices::install (items) == 0);
+    dir.getChildFile ("Sync Lead.df8").deleteFile();
+    const auto bass = dir.getChildFile ("Ladder Bass.df8");
+    bass.replaceWithText ("edited by the user");
+    check ("Deleted voices are not brought back, edited ones are left while the bundled version is the same",
+           FactoryVoices::install (items) == 0 && ! dir.getChildFile ("Sync Lead.df8").exists() && bass.loadFileAsString() == "edited by the user");
+    auto changed = items;
+    juce::MemoryBlock newer;
+    for (auto& it : changed)
+        if (it.fileName == "Ladder Bass.df8")
+        {
+            newer.append (it.data, (size_t) it.size);
+            newer.append (" ", 1);
+            it.data = static_cast<const char*> (newer.getData());
+            it.size = (int) newer.getSize();
+        }
+    check ("A new bundled version overwrites the user's copy", FactoryVoices::install (changed) == 1 && bass.loadFileAsString().startsWith ("{"));
+
+    DF8Processor p;
+    check ("Startup voice is linked to the Factory file", p.getVoiceFile() == dir.getChildFile (DF8Processor::kStartupVoice), p.getVoiceFile().getFullPathName());
+}
+
+//==============================================================================
+void editorTest (const juce::File& root)
+{
+    std::cout << "\n== Editor: Library page, confirm, Save / Save As, Organizer ==\n";
+    VoiceFile::folderOverride() = root;
+    AppSettings::fileOverride() = root.getChildFile ("settings.json");
+    DF8Processor p;
+    makeLibrary (p, root);
+    p.initVoice();
+    juce::String msg;
+
+    std::unique_ptr<juce::AudioProcessorEditor> editor { p.createEditorAndMakeActive() };
+    auto& ed = dynamic_cast<DF8Editor&> (*editor);
+    ed.setLibraryShown (true);
+    auto& lib = ed.getLibrary();
+    check ("Opening the page reads the folder", lib.getNumShown() == 8, juce::String (lib.getNumShown()));
+    lib.moveSelection (1);
+    check ("Selecting a voice loads it", p.getVoiceInfo().name == "Big Brass" && ! lib.isConfirmShowing(), p.getVoiceInfo().name);
+    ed.updateVoiceLabel();  // 画面ではタイマーで合わせる
+    check ("Voice name label shows the name", ed.getVoiceLabelText().startsWith ("Big Brass") && ed.getStatusText() == "Loaded: Big Brass.df8",
+           ed.getVoiceLabelText() + " / " + ed.getStatusText());
+    shot (ed, "library");
+    setValue (p, "fr", 0.9f);
+    lib.moveSelection (1);
+    check ("When edited, a confirm bar appears and nothing is loaded yet", lib.isConfirmShowing() && p.getVoiceInfo().name == "Big Brass");
+    ed.updateVoiceLabel();
+    shot (ed, "library_confirm");
+    lib.onConfirmCancel();
+    check ("Cancel keeps the edited voice", ! lib.isConfirmShowing() && p.isVoiceModified() && p.getVoiceInfo().name == "Big Brass");
+
+    lib.setSearchText ("glass");
+    check ("Search box filters the list", lib.getNumShown() == 1 && lib.getShownName (0) == "Glass Pad");
+    lib.setSearchText ({});
+
+    auto& confirm = ed.getConfirmDialog();
+    ed.initVoiceWithConfirm();
+    check ("Init: asks first", confirm.isVisible() && p.getVoiceInfo().name == "Big Brass");
+    confirm.cancel();
+    ed.initVoiceWithConfirm();
+    confirm.pressDiscard();
+    check ("Init: Discard resets", p.getVoiceInfo().name == "Init" && ! p.isVoiceModified());
+
+    const auto bigBrass = root.getChildFile ("Brass/Big Brass.df8");
+    ed.openVoiceWithConfirm (bigBrass);
+    setValue (p, "fr", 0.66f);
+    ed.openVoiceWithConfirm (root.getChildFile ("Pads/Warm Pad.df8"));
+    check ("Open: asks first", confirm.isVisible() && p.getVoiceInfo().name == "Big Brass");
+    confirm.pressSave();
+    check ("Open: Save, then Open saves in place and opens", p.getVoiceInfo().name == "Warm Pad" && ! p.isVoiceModified());
+    p.loadVoice (bigBrass, msg);
+    check ("The edit was saved to the original file", std::abs (value (p, "fr") - 0.66f) < 1.0e-4f, juce::String (value (p, "fr")));
+
+    // Save As: 同じ名前は 2 回押して上書き
+    auto& saveDlg = ed.getSaveDialog();
+    ed.saveVoiceAs();
+    saveDlg.setNameForTest ("Warm Pad");
+    check ("Save As into the same bank: the file is Brass/Warm Pad.df8", saveDlg.targetFile() == root.getChildFile ("Brass/Warm Pad.df8"),
+           saveDlg.targetFile().getFullPathName());
+    saveDlg.setNameForTest ("Big Brass");
+    shot (ed, "save_as");
+    saveDlg.pressSave();
+    check ("Save As onto an existing file asks once", saveDlg.isVisible() && saveDlg.getWarningText().contains ("Press again"), saveDlg.getWarningText());
+    saveDlg.pressSave();
+    check ("and overwrites on the second press", ! saveDlg.isVisible() && ! p.isVoiceModified());
+
+    // Factory の音色: 上書き保存は Save As を開いて知らせる
+    const auto factoryFile = FactoryVoices::folder().getChildFile ("Factory Test.df8");
+    VoiceFile::Info fi;
+    fi.name = "Factory Test";
+    p.saveVoice (factoryFile, fi, msg);
+    const auto factoryText = factoryFile.loadFileAsString();
+    setValue (p, "fr", 0.11f);
+    ed.saveVoice();
+    check ("Save on a Factory voice opens Save As with a warning", saveDlg.isVisible() && saveDlg.getWarningText().contains ("Factory")
+                                                                        && factoryFile.loadFileAsString() == factoryText,
+           saveDlg.getWarningText());
+    ed.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey));
+    check ("Esc closes Save As", ! saveDlg.isVisible());
+    FactoryVoices::folder().deleteRecursively();
+
+    // Undo / Redo のキー
+    p.loadVoice (bigBrass, msg);
+    p.loadVoice (root.getChildFile ("Pads/Warm Pad.df8"), msg);
+    ed.keyPressed (juce::KeyPress ('z', juce::ModifierKeys::commandModifier, 0));
+    check ("Ctrl+Z undoes the load", p.getVoiceInfo().name == "Big Brass", p.getVoiceInfo().name);
+    ed.keyPressed (juce::KeyPress ('y', juce::ModifierKeys::commandModifier, 0));
+    check ("Ctrl+Y redoes it", p.getVoiceInfo().name == "Warm Pad", p.getVoiceInfo().name);
+
+    // 整理画面: 今の音色を移動するとつなぎ直す、タグの統合
+    VoiceLibrary::trashFunction() = [] (const juce::File& f) { return f.deleteFile(); };
+    lib.setOrganizing (true);
+    auto& org = lib.getOrganizer();
+    org.getLeft().setBank ("Pads");
+    org.getRight().setBank ("Keys");
+    org.getLeft().selectByName ({ "Warm Pad" });
+    org.transferSelection (org.getLeft(), true);
+    check ("Moving the current voice re-links it", p.getVoiceFile() == root.getChildFile ("Keys/Warm Pad.df8") && ! p.isVoiceModified(),
+           p.getVoiceFile().getFullPathName());
+    org.getRight().selectByName ({ "Warm Pad", "Clav 1" });
+    org.addTagToSelection ("punchy");
+    check ("Adding a tag to the selection updates the current voice's tags", p.getVoiceInfo().tags.contains ("Punchy"),
+           p.getVoiceInfo().tags.joinIntoString (","));
+    shot (ed, "organizer");
+    org.renameTag ("Bright", "Warm");
+    const auto c = VoiceLibrary::scan (root);
+    int bright = 0, warmClav = 0;
+    for (const auto& e : c.entries)
+    {
+        bright += e.info.tags.contains ("Bright") ? 1 : 0;
+        if (e.info.name == "Clav 1")
+            warmClav = e.info.tags.contains ("Warm") ? 1 : 0;
+    }
+    check ("Renaming a tag onto an existing one merges it in every file and in tags.json",
+           bright == 0 && warmClav == 1 && ! VoiceFile::tagCandidates().contains ("Bright"));
+    org.getRight().selectByName ({ "Clav 10" });
+    org.askDeleteSelection();
+    org.getPrompt().press (0);
+    check ("Delete moves the voice to the bin (here: deletes it)", ! root.getChildFile ("Keys/Clav 10.df8").exists());
+    check ("Create, rename and delete a bank", org.createBank (org.getLeft(), "New Bank") && org.renameBank (org.getLeft(), "Renamed")
+                                                    && root.getChildFile ("Renamed").isDirectory() && org.deleteBank (org.getLeft())
+                                                    && ! root.getChildFile ("Renamed").exists());
+    lib.setOrganizing (false);
+
+    // Library を閉じると、つまみが戻る
+    ed.setLibraryShown (false);
+    check ("Closing the Library page hides it", ! ed.isLibraryShown() && ! p.libraryShown.load());
+    ed.updateVoiceLabel();
+    shot (ed, "synth");
+
+    p.editorBeingDeleted (editor.get());
+    editor.reset();
+}
+} // namespace
+
+int main (int argc, char** argv)
+{
+    juce::ScopedJuceInitialiser_GUI juceInit;
+    FactoryVoices::autoInstallEnabled() = false;  // 画面を作っても本物の Voices に書き出さない
+    const auto work = argc > 1 ? juce::File::getCurrentWorkingDirectory().getChildFile (argv[1])
+                               : juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("DF8LibraryTest");
+    work.deleteRecursively();
+    work.createDirectory();
+    shotFolder = work;
+    VoiceFile::folderOverride() = work.getChildFile ("Voices");
+    AppSettings::fileOverride() = work.getChildFile ("settings.json");
+    VoiceFile::folderOverride().createDirectory();
+
+    fileFormatTest (VoiceFile::folderOverride());
+    stateTest (VoiceFile::folderOverride());
+    libraryTest (work.getChildFile ("Library"));
+    factoryTest (work.getChildFile ("Factory"));
+    editorTest (work.getChildFile ("Editor"));
+
+    std::cout << "\n" << (failures == 0 ? "All passed" : juce::String (failures) + " failed") << "\n";
+    return failures == 0 ? 0 : 1;
+}

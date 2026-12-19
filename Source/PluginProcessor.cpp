@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "FactoryVoices.h"
 
 using PD = ParamDef;
 
@@ -113,25 +114,6 @@ static juce::AudioProcessorValueTreeState::ParameterLayout makeLayout()
 }
 
 //==============================================================================
-struct Preset { const char* name; std::vector<std::pair<int, float>> v; };
-
-static const std::vector<Preset>& presets()
-{
-    using namespace pid;
-    static const std::vector<Preset> p {
-        { "SEM Brass", { {o2f,9},{o1l,.75f},{o2l,.75f},{ft,2},{fr,.3f},{fc,520},{fdr,.45f},{fenv,.5f},{fa,.07f},{fd,.7f},{fs,.5f},{frl,.35f},{aa,.03f},{ad,.8f},{as,.85f},{ar,.3f},{vin,.5f},{spr,.7f},{cho,1},{dmx,.12f},{dt,.32f},{dfb,.3f} } },
-        { "Ladder Bass", { {o1o,1},{o1l,.9f},{o2o,1},{o2f,6},{o2l,.8f},{o3w,1},{o3o,0},{o3f,-4},{o3l,.55f},{fc,140},{fr,.38f},{fdr,.55f},{fenv,.5f},{fkey,.4f},{fa,.001f},{fd,.32f},{fs,.12f},{frl,.18f},{aa,.001f},{ad,.6f},{as,.85f},{ar,.09f},{vm,2},{gl,.05f},{vin,.25f} } },
-        { "Poly Mod Bell", { {o1w,2},{o2w,2},{o2o,3},{o2s,3},{o2f,14},{o2l,0},{o1l,.9f},{pmO2,.6f},{pmF,1},{pmFe,.25f},{ft,1},{fc,2600},{fr,.12f},{fenv,.35f},{fa,.001f},{fd,1.6f},{fs,0},{frl,1.4f},{aa,.001f},{ad,2.4f},{as,0},{ar,1.8f},{avel,.7f},{cho,2},{dmx,.28f},{dt,.42f},{dfb,.45f},{vin,.3f} } },
-        { "Sync Lead", { {o2o,1},{o2l,0},{o1l,.9f},{sync,1},{pmFe,.55f},{pmF,1},{fc,3200},{fr,.28f},{fdr,.5f},{fenv,.15f},{fd,.9f},{fs,.25f},{fa,.001f},{aa,.002f},{as,.9f},{ar,.25f},{vm,2},{gl,.08f},{lw,1},{lr,5.5f},{lp,.18f},{lwh,1},{dmx,.22f},{dt,.38f},{dfb,.38f} } },
-        { "Analog Pad", { {o1w,3},{o2f,-9},{o3o,2},{o3f,11},{o3l,.5f},{o2l,.7f},{o1l,.7f},{ft,2},{fmo,.12f},{fc,850},{fr,.32f},{fenv,.25f},{fa,1.4f},{fd,2.2f},{fs,.6f},{frl,2.2f},{aa,.9f},{ad,1.5f},{as,.9f},{ar,2.6f},{lr,.35f},{lf,.12f},{lpw,.35f},{vin,.6f},{spr,.8f},{cho,2},{dmx,.25f},{dt,.55f},{dfb,.5f},{vol,.65f} } },
-        { "Unison Monster", { {vm,1},{ud,.45f},{o2o,3},{o2f,5},{o1l,.8f},{o2l,.7f},{sub,.4f},{fc,1500},{fr,.25f},{fdr,.65f},{fenv,.3f},{fd,.5f},{fs,.4f},{aa,.002f},{ad,.5f},{as,1},{ar,.3f},{drv,.35f},{spr,1},{vol,.55f} } },
-        { "SEM Notch Funk", { {o1w,1},{o1pw,.3f},{o2o,3},{o2l,.5f},{ft,2},{fmo,.5f},{fr,.55f},{fc,700},{fenv,.6f},{fa,.001f},{fd,.25f},{fs,.05f},{frl,.15f},{aa,.001f},{ad,.4f},{as,.7f},{ar,.15f},{lpw,.25f},{lr,3},{cho,1} } },
-        { "Init", {} },
-    };
-    return p;
-}
-
-//==============================================================================
 DF8Processor::DF8Processor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "DF8", makeLayout())
@@ -142,7 +124,27 @@ DF8Processor::DF8Processor()
         raw[(size_t) i] = apvts.getRawParameterValue (defs[(size_t) i].id);
         engine.p[i] = raw[(size_t) i]->load();
     }
-    setCurrentProgram (0);
+    for (auto* p : getParameters())
+        p->addListener (this);  // 画面の操作（ジェスチャー）を元に戻す履歴に
+    loadFactoryPrograms();
+
+    // 起動したときの音色（同梱の音色。なければ Init）
+    int startup = 0;
+    for (size_t i = 0; i < factoryPrograms.size(); ++i)
+        if (factoryPrograms[i].fileName == kStartupVoice)
+            startup = (int) i + 1;
+    if (startup > 0)
+        applyProgram (startup);
+    else
+        setCurrentVoice ({}, {}, false);
+    clearHistory();
+}
+
+DF8Processor::~DF8Processor()
+{
+    cancelPendingUpdate();
+    for (auto* p : getParameters())
+        p->removeListener (this);
 }
 
 bool DF8Processor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -209,29 +211,29 @@ void DF8Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
 }
 
 //==============================================================================
-int DF8Processor::getNumPrograms() { return (int) presets().size(); }
-const juce::String DF8Processor::getProgramName (int index)
-{
-    return juce::isPositiveAndBelow (index, (int) presets().size()) ? juce::String (presets()[(size_t) index].name) : juce::String();
-}
-
 void DF8Processor::setParam (int index, float value)
 {
     if (auto* p = apvts.getParameter (paramDefs()[(size_t) index].id))
         p->setValueNotifyingHost (p->convertTo0to1 (value));
 }
 
-void DF8Processor::setCurrentProgram (int index)
+void DF8Processor::initVoice()
 {
-    if (! juce::isPositiveAndBelow (index, (int) presets().size())) return;
-    currentProgram = index;
-    float vals[pid::NUM];
-    for (int i = 0; i < pid::NUM; ++i) vals[i] = paramDefs()[(size_t) i].def;
-    for (const auto& [k, v] : presets()[(size_t) index].v) vals[k] = v;
-    for (int i = 0; i < pid::NUM; ++i) setParam (i, vals[i]);
+    beginStep (true);
+    for (auto* p : getParameters())
+        p->setValueNotifyingHost (p->getDefaultValue());
+    setCurrentVoice ({}, {}, false);
+    endStep();
 }
 
 void DF8Processor::randomise()
+{
+    beginStep (false);
+    randomiseValues();
+    endStep();
+}
+
+void DF8Processor::randomiseValues()
 {
     juce::Random r;
     const auto& defs = paramDefs();
@@ -256,12 +258,212 @@ void DF8Processor::randomise()
     setParam (dmx, f() * .35f); norm (dt, .3f + f() * .6f); setParam (dfb, f() * .6f);
 }
 
+//==============================================================================
+// 今の音色・.df8 ファイル（AD-6 と同じ）
+std::vector<float> DF8Processor::allParameterValues() const
+{
+    std::vector<float> v;
+    for (auto* p : getParameters())
+        v.push_back (p->getValue());
+    return v;
+}
+
+void DF8Processor::setCurrentVoice (const VoiceFile::Info& info, const juce::File& file, bool modified)
+{
+    auto values = allParameterValues();
+    {
+        const juce::ScopedLock sl (voiceLock);
+        voiceInfo = info;
+        voiceFile = file;
+        voiceSnapshot = std::move (values);
+        voiceModifiedFlag = modified;
+    }
+    ++voiceVersion;
+}
+
+VoiceFile::Info DF8Processor::getVoiceInfo() const
+{
+    const juce::ScopedLock sl (voiceLock);
+    return voiceInfo;
+}
+
+juce::File DF8Processor::getVoiceFile() const
+{
+    const juce::ScopedLock sl (voiceLock);
+    return voiceFile;
+}
+
+bool DF8Processor::isVoiceModified() const
+{
+    const auto values = allParameterValues();
+    const juce::ScopedLock sl (voiceLock);
+    if (voiceModifiedFlag || values.size() != voiceSnapshot.size())
+        return true;
+    for (size_t i = 0; i < values.size(); ++i)
+        if (std::abs (values[i] - voiceSnapshot[i]) > 1.0e-6f)
+            return true;
+    return false;
+}
+
+bool DF8Processor::saveVoice (const juce::File& file, const VoiceFile::Info& infoIn, juce::String& message)
+{
+    auto info = infoIn;
+    const auto now = juce::Time::getCurrentTime().toISO8601 (true);
+    if (info.created.isEmpty() || file != getVoiceFile())
+        info.created = now;
+    info.modified = now;
+
+    if (! file.getParentDirectory().createDirectory()
+        || ! file.replaceWithText (VoiceFile::toJson (*this, info, JucePlugin_VersionString), false, false, "\n"))
+    {
+        message = "Could not save: " + file.getFullPathName();
+        return false;
+    }
+    setCurrentVoice (info, file, false);
+    message = "Saved: " + file.getFileName();
+    return true;
+}
+
+void DF8Processor::relinkVoice (const juce::File& file, const VoiceFile::Info* info)
+{
+    {
+        const juce::ScopedLock sl (voiceLock);
+        voiceFile = file;
+        if (info != nullptr)
+        {
+            voiceInfo.name = info->name;
+            voiceInfo.category = info->category;
+            voiceInfo.tags = info->tags;
+        }
+    }
+    ++voiceVersion;
+}
+
+bool DF8Processor::loadVoice (const juce::File& file, juce::String& message)
+{
+    VoiceFile::Parsed parsed;
+    juce::String error;
+    if (! file.existsAsFile() || ! VoiceFile::parse (file.loadFileAsString(), *this, parsed, error))
+    {
+        message = file.getFileName() + ": " + (error.isEmpty() ? juce::String ("Could not read") : error);
+        return false;
+    }
+    if (parsed.info.name.isEmpty())
+        parsed.info.name = file.getFileNameWithoutExtension();
+    applyParsedVoice (parsed, file);
+
+    message = "Loaded: " + file.getFileName();
+    juce::StringArray notes;
+    if (parsed.newerVersion)
+        notes.add ("newer file format");
+    if (parsed.missing > 0)
+        notes.add (juce::String (parsed.missing) + " missing value(s) set to default");
+    if (parsed.invalid > 0)
+        notes.add (juce::String (parsed.invalid) + " unreadable value(s) set to default");
+    if (parsed.unknown > 0)
+        notes.add (juce::String (parsed.unknown) + " unknown value(s) ignored");
+    if (! notes.isEmpty())
+        message << " (" << notes.joinIntoString (", ") << ")";
+    return true;
+}
+
+void DF8Processor::applyParsedVoice (VoiceFile::Parsed& parsed, const juce::File& file)
+{
+    beginStep (true);
+    for (const auto& [p, v] : parsed.values)
+        p->setValueNotifyingHost (v);
+    setCurrentVoice (parsed.info, file, false);
+    endStep();
+}
+
+//==============================================================================
+// DAW のプログラム一覧（AD-6 と同じ）
+void DF8Processor::loadFactoryPrograms()
+{
+    for (const auto& item : FactoryVoices::embedded())
+    {
+        const auto info = VoiceFile::infoFromVar (juce::JSON::parse (juce::String::fromUTF8 (item.data, item.size)));
+        factoryPrograms.push_back ({ info.name.isNotEmpty() ? info.name : item.fileName.upToLastOccurrenceOf (".", false, false),
+                                     info.category, item.fileName, item.data, item.size });
+    }
+    const auto& cats = VoiceFile::categories();
+    const auto rank = [&cats] (const juce::String& c)
+    {
+        const int i = cats.indexOf (c);
+        return i < 0 ? cats.size() : i;
+    };
+    std::stable_sort (factoryPrograms.begin(), factoryPrograms.end(), [&rank] (const FactoryProgram& a, const FactoryProgram& b)
+    {
+        if (rank (a.category) != rank (b.category))
+            return rank (a.category) < rank (b.category);
+        return a.name.compareNatural (b.name) < 0;
+    });
+}
+
+const juce::String DF8Processor::getProgramName (int index)
+{
+    if (index == 0)
+        return "Init";
+    if (! juce::isPositiveAndBelow (index - 1, (int) factoryPrograms.size()))
+        return {};
+    const auto& fp = factoryPrograms[(size_t) (index - 1)];
+    return fp.category.isNotEmpty() ? fp.category + ": " + fp.name : fp.name;
+}
+
+void DF8Processor::setCurrentProgram (int index)
+{
+    if (! juce::isPositiveAndBelow (index, getNumPrograms()) || index == currentProgram.load())
+        return;
+    if (juce::MessageManager::existsAndIsCurrentThread())
+        applyProgram (index);
+    else
+    {
+        pendingProgram = index;  // 音を出す処理などから呼ばれたときは、メッセージスレッドで読み込む
+        triggerAsyncUpdate();
+    }
+}
+
+void DF8Processor::handleAsyncUpdate()
+{
+    const int index = pendingProgram.exchange (-1);
+    if (juce::isPositiveAndBelow (index, getNumPrograms()) && index != currentProgram.load())
+        applyProgram (index);
+}
+
+void DF8Processor::applyProgram (int index)
+{
+    if (index == 0)
+    {
+        currentProgram = 0;
+        initVoice();
+    }
+    else
+    {
+        const auto& fp = factoryPrograms[(size_t) (index - 1)];
+        VoiceFile::Parsed parsed;
+        juce::String error;
+        if (! VoiceFile::parse (juce::String::fromUTF8 (fp.data, fp.size), *this, parsed, error))
+            return;
+        currentProgram = index;
+        if (parsed.info.name.isEmpty())
+            parsed.info.name = fp.name;
+        // Documents の Factory に同じファイルがあれば、そのファイルとつなぐ（Library から開いたときと同じ）
+        const auto file = FactoryVoices::folder().getChildFile (fp.fileName);
+        applyParsedVoice (parsed, file.existsAsFile() ? file : juce::File());
+    }
+    updateHostDisplay (ChangeDetails().withProgramChanged (true));
+}
+
+//==============================================================================
 void DF8Processor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
-    state.setProperty ("program", currentProgram, nullptr);
     if (uiScale.load() > 0.0f)
         state.setProperty ("uiScale", uiScale.load(), nullptr);
+    state.setProperty ("voiceInfo", juce::JSON::toString (VoiceFile::infoToVar (getVoiceInfo()), true), nullptr);
+    state.setProperty ("voiceFile", getVoiceFile().getFullPathName(), nullptr);
+    state.setProperty ("voiceModified", isVoiceModified(), nullptr);
+    state.setProperty ("factoryProgram", currentProgram.load(), nullptr);
     if (auto xml = state.createXml()) copyXmlToBinary (*xml, destData);
 }
 
@@ -277,12 +479,165 @@ void DF8Processor::setStateInformation (const void* data, int sizeInBytes)
                 renamed.copyPropertiesAndChildrenFrom (vt, nullptr);
                 vt = renamed;
             }
-            currentProgram = vt.getProperty ("program", 0);
             if (vt.hasProperty ("uiScale"))
                 uiScale = (float) vt.getProperty ("uiScale");
-            vt.removeProperty ("uiScale", nullptr);
+            // 番号だけ戻す（音は保存した値のまま）。後回しの切り替えは取り消す
+            cancelPendingUpdate();
+            pendingProgram = -1;
+            currentProgram = juce::jlimit (0, getNumPrograms() - 1, (int) vt.getProperty ("factoryProgram", 0));
+
+            // 今の音色の情報。ライブラリーより前の状態には無いので、そのころのプリセットの名前にする
+            VoiceFile::Info info;
+            juce::File file;
+            bool modified = false;
+            if (vt.hasProperty ("voiceInfo"))
+            {
+                info = VoiceFile::infoFromVar (juce::JSON::parse (vt.getProperty ("voiceInfo").toString()));
+                if (const auto path = vt.getProperty ("voiceFile").toString(); juce::File::isAbsolutePath (path))
+                    file = juce::File (path);
+                modified = (bool) vt.getProperty ("voiceModified", false);
+            }
+            else if (vt.hasProperty ("program"))
+            {
+                static const char* oldPresets[] { "SEM Brass", "Ladder Bass", "Poly Mod Bell", "Sync Lead",
+                                                  "Analog Pad", "Unison Monster", "SEM Notch Funk", "Init" };
+                const int old = (int) vt.getProperty ("program");
+                info.name = juce::isPositiveAndBelow (old, (int) std::size (oldPresets)) ? oldPresets[old] : "Init";
+            }
+
+            for (auto key : { "program", "uiScale", "voiceInfo", "voiceFile", "voiceModified", "factoryProgram" })
+                vt.removeProperty (key, nullptr);
             apvts.replaceState (vt);
+            // 値を段階にきっちり合わせ直す。replaceState は「段階に丸めると同じ値」なら書き戻さないので、
+            // 選択式に 0.885 のような値が入っていると、そのまま残ってしまう（AD-6 と同じ）
+            for (auto* p : getParameters())
+                if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
+                {
+                    const float v = rp->getValue();
+                    const float snapped = rp->convertTo0to1 (rp->convertFrom0to1 (v));
+                    if (v != snapped)
+                        rp->setValueNotifyingHost (snapped);
+                }
+            setCurrentVoice (info, file, modified);
         }
+    clearHistory();  // 別のプロジェクト・状態の履歴は持ち越さない
+}
+
+//==============================================================================
+// 元に戻す / やり直し（AD-6 と同じ）
+DF8Processor::VoiceIdentity DF8Processor::currentIdentity() const
+{
+    const juce::ScopedLock sl (voiceLock);
+    return { voiceInfo, voiceFile, voiceSnapshot, voiceModifiedFlag };
+}
+
+void DF8Processor::restoreIdentity (const VoiceIdentity& id)
+{
+    {
+        const juce::ScopedLock sl (voiceLock);
+        voiceInfo = id.info;
+        voiceFile = id.file;
+        voiceSnapshot = id.snapshot;
+        voiceModifiedFlag = id.modifiedFlag;
+    }
+    ++voiceVersion;
+}
+
+void DF8Processor::beginStep (bool voiceChange)
+{
+    if (applyingHistory)
+        return;
+    if (stepDepth++ == 0)
+    {
+        stepStartValues = allParameterValues();
+        stepStartIdentity = currentIdentity();
+        stepVoiceChange = false;
+    }
+    stepVoiceChange = stepVoiceChange || voiceChange;
+}
+
+void DF8Processor::endStep()
+{
+    if (applyingHistory || stepDepth == 0 || --stepDepth > 0)
+        return;
+    HistoryStep step;
+    const auto values = allParameterValues();
+    for (size_t i = 0; i < values.size() && i < stepStartValues.size(); ++i)
+        if (std::abs (values[i] - stepStartValues[i]) > 1.0e-6f)
+            step.changes.push_back ({ (int) i, stepStartValues[i], values[i] });
+    step.voiceChange = stepVoiceChange;
+    if (step.voiceChange)
+    {
+        step.before = std::move (stepStartIdentity);
+        step.after = currentIdentity();
+    }
+    else if (step.changes.empty())
+    {
+        return;  // 触っただけで値が変わらなかった
+    }
+    undoSteps.push_back (std::move (step));
+    if (undoSteps.size() > kMaxHistory)
+        undoSteps.erase (undoSteps.begin());
+    redoSteps.clear();
+    ++historyVersion;
+}
+
+void DF8Processor::parameterGestureChanged (int, bool gestureIsStarting)
+{
+    // 画面の操作だけを記録する（DAW のオートメーションなど、別のスレッドからのものは除く）
+    if (! juce::MessageManager::existsAndIsCurrentThread())
+        return;
+    if (gestureIsStarting)
+        beginStep (false);
+    else
+        endStep();
+}
+
+void DF8Processor::applyStep (const HistoryStep& step, bool backwards)
+{
+    const juce::ScopedValueSetter<bool> guard (applyingHistory, true);
+    const auto& params = getParameters();
+    for (const auto& c : step.changes)
+        if (auto* p = params[c.index])
+        {
+            p->beginChangeGesture();  // DAW のオートメーションの記録にも残す
+            p->setValueNotifyingHost (backwards ? c.before : c.after);
+            p->endChangeGesture();
+        }
+    if (step.voiceChange)
+        restoreIdentity (backwards ? step.before : step.after);
+}
+
+bool DF8Processor::undo()
+{
+    if (undoSteps.empty() || stepDepth > 0)
+        return false;
+    auto step = std::move (undoSteps.back());
+    undoSteps.pop_back();
+    applyStep (step, true);
+    redoSteps.push_back (std::move (step));
+    ++historyVersion;
+    return true;
+}
+
+bool DF8Processor::redo()
+{
+    if (redoSteps.empty() || stepDepth > 0)
+        return false;
+    auto step = std::move (redoSteps.back());
+    redoSteps.pop_back();
+    applyStep (step, false);
+    undoSteps.push_back (std::move (step));
+    ++historyVersion;
+    return true;
+}
+
+void DF8Processor::clearHistory()
+{
+    undoSteps.clear();
+    redoSteps.clear();
+    stepDepth = 0;
+    ++historyVersion;
 }
 
 juce::AudioProcessorEditor* DF8Processor::createEditor() { return new DF8Editor (*this); }

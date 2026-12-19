@@ -1,11 +1,6 @@
 #include "PluginEditor.h"
 #include "AppSettings.h"
-
-namespace col
-{
-const juce::Colour bg (0xffd5dbe0), mod (0xffe7ebee), line (0xffb9c1c7), ink (0xff101214),
-    mute (0xff4b545b), red (0xffe8251a), knob (0xff1b1d1f), screen (0xff101417);
-}
+#include "FactoryVoices.h"
 
 static constexpr float kChoiceWeight = 1.6f;
 static constexpr int W = DF8Editor::kWidth, H = DF8Editor::kHeight, M = 14, HEAD = 64, ROW = 118, GAP = 8;
@@ -28,6 +23,15 @@ DF8Look::DF8Look()
     setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
     setColour (juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
     setColour (juce::Slider::textBoxHighlightColourId, col::red.withAlpha (0.3f));
+    // 音色のライブラリー（文字の入力欄・一覧・スクロールバー）
+    setColour (juce::TextEditor::highlightColourId, col::red.withAlpha (0.25f));
+    setColour (juce::TextEditor::highlightedTextColourId, col::ink);
+    setColour (juce::TextEditor::focusedOutlineColourId, col::red);
+    setColour (juce::CaretComponent::caretColourId, col::ink);
+    setColour (juce::ListBox::outlineColourId, col::line);
+    setColour (juce::ScrollBar::thumbColourId, col::line.darker (0.2f));
+    setColour (juce::TooltipWindow::backgroundColourId, col::ink);
+    setColour (juce::TooltipWindow::textColourId, juce::Colours::white);
 }
 
 void DF8Look::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float start, float end, juce::Slider& s)
@@ -170,11 +174,12 @@ DF8Editor::DF8Editor (DF8Processor& p)
         "Chorus", "Drive", "Delay", "Feedback", "Mix", "Volume" };
 
     const auto& defs = paramDefs();
-    for (auto& sec : sections)
-        for (int idx : sec.params)
+    for (size_t si = 0; si < sections.size(); ++si)
+        for (int idx : sections[si].params)
         {
             auto c = std::make_unique<Control>();
             c->index = idx;
+            c->section = (int) si;
             const auto& d = defs[(size_t) idx];
             c->choice = d.kind == ParamDef::Choice;
             c->label = std::make_unique<juce::Label> ("", shortNames[idx]);
@@ -205,17 +210,115 @@ DF8Editor::DF8Editor (DF8Processor& p)
             controls.push_back (std::move (c));
         }
 
-    for (int i = 0; i < proc.getNumPrograms(); ++i) presetBox.addItem (proc.getProgramName (i), i + 1);
-    presetBox.setSelectedId (proc.getCurrentProgram() + 1, juce::dontSendNotification);
-    presetBox.onChange = [this] { if (presetBox.getSelectedId() > 0) proc.setCurrentProgram (presetBox.getSelectedId() - 1); };
+    FactoryVoices::install();  // 同梱の音色を Voices\Factory へ（初回と、更新で増えた・変わった分だけ）
+
+    // 音色名（クリックで Library のページへ）と、音色ファイルの操作（AD-6 と同じ）
+    voiceNameLabel.setFont (juce::FontOptions (17.0f, juce::Font::bold));
+    voiceNameLabel.setColour (juce::Label::backgroundColourId, col::mod);
+    voiceNameLabel.setColour (juce::Label::outlineColourId, col::line);
+    voiceNameLabel.setColour (juce::Label::textColourId, col::ink);
+    voiceNameLabel.setBorderSize ({ 1, 10, 1, 8 });
+    voiceNameLabel.setMouseCursor (juce::MouseCursor::PointingHandCursor);
+    voiceNameLabel.addMouseListener (this, false);
+    content.addAndMakeVisible (voiceNameLabel);
+    libraryButton.setClickingTogglesState (true);
+    libraryButton.setColour (juce::TextButton::buttonOnColourId, col::ink);
+    libraryButton.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
+    libraryButton.setTooltip ("Browse, load and organize voice files");
+    libraryButton.onClick = [this] { setLibraryShown (libraryButton.getToggleState()); };
+    openButton.setTooltip ("Open a voice file (.df8)");
+    openButton.onClick = [this] { openVoiceFile(); };
+    saveButton.setTooltip ("Save the voice to its file");
+    saveButton.onClick = [this] { saveVoice(); };
+    saveAsButton.setTooltip ("Save the voice under a new name, bank, category and tags");
+    saveAsButton.onClick = [this] { saveVoiceAs(); };
+    initButton.setTooltip ("Reset every parameter to its default");
+    initButton.onClick = [this] { initVoiceWithConfirm(); };
+    undoButton.setTooltip ("Undo (Ctrl+Z)");
+    undoButton.onClick = [this] { undoOrRedo (false); };
+    redoButton.setTooltip ("Redo (Ctrl+Y)");
+    redoButton.onClick = [this] { undoOrRedo (true); };
+    randomButton.setTooltip ("Make a random voice");
     randomButton.onClick = [this] { proc.randomise(); };
     panicButton.onClick = [this] { proc.keyboardState.allNotesOff (0); };
     panicButton.setColour (juce::TextButton::buttonColourId, col::red);
     panicButton.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
-    content.addAndMakeVisible (presetBox);
-    content.addAndMakeVisible (randomButton);
-    content.addAndMakeVisible (panicButton);
+    for (auto* b : { &libraryButton, &openButton, &saveButton, &saveAsButton, &initButton, &undoButton, &redoButton, &randomButton, &panicButton })
+    {
+        b->setWantsKeyboardFocus (false);
+        content.addAndMakeVisible (*b);
+    }
     content.addAndMakeVisible (scope);
+
+    // Save As
+    saveDialog.onSave = [this] (const VoiceFile::Info& info, const juce::File& file)
+    {
+        juce::String message;
+        const bool ok = proc.saveVoice (file, info, message);
+        setStatus (message);
+        if (ok && library.isVisible())
+            library.rescan();
+        if (ok)
+        {
+            afterSaveCancel = nullptr;
+            if (auto f = std::exchange (afterSave, nullptr))
+                f();
+        }
+        return ok;
+    };
+    saveDialog.onCancel = [this]
+    {
+        afterSave = nullptr;  // 確認から開いた場合は、その先もやめる
+        if (auto f = std::exchange (afterSaveCancel, nullptr))
+            f();
+    };
+
+    // 編集中の音色を手放す前の確認
+    confirmDialog.onDiscard = [this]
+    {
+        pendingCancel = nullptr;
+        if (auto f = std::exchange (pendingAction, nullptr))
+            f();
+    };
+    confirmDialog.onCancel = [this]
+    {
+        pendingAction = nullptr;
+        if (auto f = std::exchange (pendingCancel, nullptr))
+            f();
+    };
+    confirmDialog.onSave = [this]
+    {
+        auto action = std::exchange (pendingAction, nullptr);
+        auto cancelled = std::exchange (pendingCancel, nullptr);
+        saveThen (std::move (action), std::move (cancelled));
+    };
+
+    // Library のページ
+    library.getCurrentFile = [this] { return proc.getVoiceFile(); };
+    library.getCurrentInfo = [this] { return proc.getVoiceInfo(); };
+    library.isCurrentModified = [this] { return proc.isVoiceModified(); };
+    library.onChoose = [this] (const juce::File& f)
+    {
+        chooseLibraryVoice (f);
+        // 検索欄に残ったキー入力を鍵盤へ移して、選んだ音色をすぐ弾けるように（上下キーで次の音色へも進める）
+        if (isShowing() && ! dialogShowing() && juce::ModalComponentManager::getInstance()->getNumModalComponents() == 0)
+            keyboard.grabKeyboardFocus();
+    };
+    library.onConfirmDiscard = [this] { loadLibraryVoice (pendingLoad); };
+    library.onConfirmCancel = [this]
+    {
+        library.hideConfirm();
+        library.selectCurrent();
+    };
+    library.onConfirmSave = [this] { saveThen ([this] { loadLibraryVoice (pendingLoad); }, library.onConfirmCancel); };
+    library.onStatus = [this] (const juce::String& s) { setStatus (s); };
+    auto& organizer = library.getOrganizer();
+    organizer.getCurrentFile = [this] { return proc.getVoiceFile(); };
+    organizer.onCurrentChanged = [this] (const juce::File& f, const VoiceFile::Info* info) { proc.relinkVoice (f, info); };
+    organizer.onLoad = [this] (const juce::File& f) { openVoiceWithConfirm (f); };
+    content.addChildComponent (library);
+    content.addChildComponent (saveDialog);
+    content.addChildComponent (confirmDialog);
 
     keyboard.setAvailableRange (24, 108);
     keyboard.setLowestVisibleKey (36);
@@ -239,6 +342,8 @@ DF8Editor::DF8Editor (DF8Processor& p)
 
     updateSize();
     refreshScaleBox();
+    setLibraryShown (proc.libraryShown.load());
+    updateVoiceLabel();
     startTimerHz (20);
 }
 
@@ -323,8 +428,228 @@ void DF8Editor::timerCallback()
     }
     else
         scaleSaveTicks = 0;
-    if (presetBox.getSelectedId() != proc.getCurrentProgram() + 1)
-        presetBox.setSelectedId (proc.getCurrentProgram() + 1, juce::dontSendNotification);
+
+    // 音色名と「*」（読み込み・保存・編集・元に戻す、DAW のプログラムの切り替えで変わる）
+    if (proc.getVoiceVersion() != shownVoiceVersion || proc.isVoiceModified() != shownVoiceModified)
+        updateVoiceLabel();
+    if (proc.getHistoryVersion() != shownHistoryVersion)
+    {
+        shownHistoryVersion = proc.getHistoryVersion();
+        undoButton.setEnabled (proc.canUndo());
+        redoButton.setEnabled (proc.canRedo());
+    }
+    // 知らせ（保存しました、など）は 6 秒ほどで消す
+    if (statusTicks > 0 && --statusTicks == 0)
+    {
+        statusText.clear();
+        content.repaint (statusArea);
+    }
+}
+
+void DF8Editor::setStatus (const juce::String& text)
+{
+    statusText = text;
+    statusTicks = 120;
+    content.repaint (statusArea);
+}
+
+void DF8Editor::updateVoiceLabel()
+{
+    const auto info = proc.getVoiceInfo();
+    shownVoiceVersion = proc.getVoiceVersion();
+    shownVoiceModified = proc.isVoiceModified();
+    if (library.isVisible())
+        library.repaint();  // ▶ の位置と、今の音色の情報
+    auto text = info.name.isEmpty() ? juce::String ("Untitled") : info.name;
+    if (shownVoiceModified)
+        text << " *";
+    if (info.category.isNotEmpty())
+        text << "   [" << info.category << "]";
+    voiceNameLabel.setText (text, juce::dontSendNotification);
+
+    const auto file = proc.getVoiceFile();
+    juce::String tip = file != juce::File() ? file.getFullPathName() : juce::String ("Voice not saved to a file");
+    if (! info.tags.isEmpty())
+        tip << "\nTags: " << info.tags.joinIntoString (", ");
+    if (shownVoiceModified)
+        tip << "\n* = edited since loaded or saved";
+    tip << "\nClick to show or hide the Library";
+    voiceNameLabel.setTooltip (tip);
+}
+
+//==============================================================================
+// 音色ファイル（AD-6 と同じ流れ）
+void DF8Editor::setLibraryShown (bool shown)
+{
+    proc.libraryShown = shown;
+    libraryButton.setToggleState (shown, juce::dontSendNotification);
+    for (auto& c : controls)
+    {
+        const bool visible = ! shown || c->section >= kLibrarySections;
+        (c->choice ? static_cast<juce::Component&> (*c->combo) : *c->slider).setVisible (visible);
+        c->label->setVisible (visible);
+    }
+    if (! shown)
+        library.hideConfirm();
+    library.setVisible (shown);
+    content.repaint();
+}
+
+void DF8Editor::saveVoice()
+{
+    const auto file = proc.getVoiceFile();
+    // Factory の音色は更新で上書きされるので、そのまま上書きせず Save As を開く（Factory だと知らせる）
+    if (file == juce::File() || ! file.getParentDirectory().isDirectory() || FactoryVoices::contains (file))
+    {
+        saveVoiceAs();
+        return;
+    }
+    juce::String message;
+    proc.saveVoice (file, proc.getVoiceInfo(), message);
+    setStatus (message);
+    if (library.isVisible())
+        library.rescan();
+}
+
+void DF8Editor::saveVoiceAs()
+{
+    saveDialog.setBounds (content.getLocalBounds());
+    saveDialog.open (proc.getVoiceInfo(), proc.getVoiceFile());
+}
+
+void DF8Editor::openVoiceFile()
+{
+    auto dir = proc.getVoiceFile().getParentDirectory();
+    if (! dir.isDirectory())
+        dir = VoiceFile::defaultFolder();
+    if (! dir.isDirectory())
+        dir = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
+    fileChooser = std::make_unique<juce::FileChooser> ("Open a voice file (.df8)", dir, juce::String ("*") + VoiceFile::kExtension);
+    fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [this] (const juce::FileChooser& fc)
+    {
+        const auto file = fc.getResult();
+        if (file.existsAsFile())
+            openVoiceWithConfirm (file);
+    });
+}
+
+void DF8Editor::initVoiceWithConfirm()
+{
+    confirmDiscard ("Save, then Init", "Discard and Init", [this]
+    {
+        proc.initVoice();
+        if (library.isVisible())
+            library.selectCurrent();
+    });
+}
+
+void DF8Editor::openVoiceWithConfirm (const juce::File& file)
+{
+    confirmDiscard ("Save, then Open", "Discard and Open", [this, file]
+    {
+        juce::String message;
+        proc.loadVoice (file, message);
+        setStatus (message);
+        if (library.isVisible())
+            library.rescan();
+    });
+}
+
+void DF8Editor::confirmDiscard (const juce::String& saveText, const juce::String& discardText,
+                                std::function<void()> action, std::function<void()> cancelled)
+{
+    if (! proc.isVoiceModified())
+    {
+        action();
+        return;
+    }
+    pendingAction = std::move (action);
+    pendingCancel = std::move (cancelled);
+    confirmDialog.setBounds (content.getLocalBounds());
+    confirmDialog.open (proc.getVoiceInfo().name, saveText, discardText);
+}
+
+void DF8Editor::saveThen (std::function<void()> action, std::function<void()> cancelled)
+{
+    const auto file = proc.getVoiceFile();
+    if (file != juce::File() && file.getParentDirectory().isDirectory() && ! FactoryVoices::contains (file))
+    {
+        juce::String message;
+        const bool ok = proc.saveVoice (file, proc.getVoiceInfo(), message);
+        setStatus (message);
+        if (ok && action)
+            action();
+        else if (! ok && cancelled)
+            cancelled();
+        return;
+    }
+    afterSave = std::move (action);
+    afterSaveCancel = std::move (cancelled);
+    saveVoiceAs();
+}
+
+void DF8Editor::chooseLibraryVoice (const juce::File& file)
+{
+    if (file == proc.getVoiceFile() && ! proc.isVoiceModified())
+        return;
+    if (proc.isVoiceModified())
+    {
+        pendingLoad = file;
+        library.showConfirm (proc.getVoiceInfo().name);
+        return;
+    }
+    loadLibraryVoice (file);
+}
+
+void DF8Editor::loadLibraryVoice (const juce::File& file)
+{
+    library.hideConfirm();
+    juce::String message;
+    proc.loadVoice (file, message);
+    setStatus (message);
+    library.rescan();  // 保存した場合に一覧へ反映。選択は今の音色に合わせる
+}
+
+void DF8Editor::undoOrRedo (bool redo)
+{
+    if (dialogShowing())
+        return;
+    if (redo ? proc.redo() : proc.undo())
+        timerCallback();  // 画面をすぐ合わせる
+}
+
+bool DF8Editor::keyPressed (const juce::KeyPress& key)
+{
+    if (key == juce::KeyPress::escapeKey && saveDialog.isVisible())
+    {
+        saveDialog.cancel();
+        return true;
+    }
+    if (key == juce::KeyPress::escapeKey && confirmDialog.isVisible())
+    {
+        confirmDialog.cancel();
+        return true;
+    }
+    if (library.isVisible() && ! dialogShowing() && (key == juce::KeyPress::upKey || key == juce::KeyPress::downKey))
+    {
+        library.moveSelection (key == juce::KeyPress::upKey ? -1 : 1);
+        return true;
+    }
+    // 元に戻す / やり直し（文字の入力欄にいるときは、そちらが先に受け取る）
+    const auto code = juce::CharacterFunctions::toUpperCase ((juce::juce_wchar) key.getKeyCode());
+    if (key.getModifiers().isCommandDown() && ! key.getModifiers().isAltDown() && (code == 'Z' || code == 'Y'))
+    {
+        undoOrRedo (code == 'Y' || key.getModifiers().isShiftDown());
+        return true;
+    }
+    return false;
+}
+
+void DF8Editor::mouseDown (const juce::MouseEvent& e)
+{
+    if (e.eventComponent == &voiceNameLabel && ! dialogShowing())
+        setLibraryShown (! library.isVisible());
 }
 
 void DF8Editor::paint (juce::Graphics& g)
@@ -338,12 +663,24 @@ void DF8Editor::paintContent (juce::Graphics& g)
     g.setColour (col::ink);
     g.setFont (juce::FontOptions (34.0f, juce::Font::bold));
     g.drawText ("DF-8", M, M - 4, 190, 40, juce::Justification::centredLeft);
-    g.setColour (col::mute);
+    // 説明の行。知らせ（保存しました、など）があれば、しばらくそれを出す
     g.setFont (juce::FontOptions (13.0f));
-    g.drawText ("8-voice analog modelling polysynth", M + 2, M + 34, 260, 18, juce::Justification::centredLeft);
-
-    for (const auto& s : sections)
+    if (statusText.isNotEmpty())
     {
+        g.setColour (col::ink);
+        g.drawFittedText (statusText, statusArea, juce::Justification::topLeft, 2, 0.9f);
+    }
+    else
+    {
+        g.setColour (col::mute);
+        g.drawText ("8-voice analog modelling polysynth", statusArea.withHeight (18), juce::Justification::centredLeft);
+    }
+
+    for (size_t si = 0; si < sections.size(); ++si)
+    {
+        if (library.isVisible() && si < (size_t) kLibrarySections)
+            continue;  // Library で覆う
+        const auto& s = sections[si];
         const auto b = s.bounds.toFloat();
         g.setColour (col::mod);
         g.fillRoundedRectangle (b, 10.0f);
@@ -376,13 +713,32 @@ void DF8Editor::resized()
 
 void DF8Editor::layoutContent()
 {
-    // header
-    presetBox.setBounds (300, M + 4, 200, 32);
-    randomButton.setBounds (510, M + 4, 84, 32);
-    panicButton.setBounds (602, M + 4, 74, 32);
-    scaleBox.setBounds (684, M + 4, 84, 32);
-    ledArea = { 300, M + 46, 8 * 13, 8 };
-    scope.setBounds (784, M, W - M - 784, HEAD - 6);
+    // header: 上の段 = 音色名・Library・Undo / Redo、下の段 = 音色ファイルの操作・Random・Panic・拡大率・発音中のボイス
+    statusArea = { M + 2, M + 34, 276, 30 };
+    const int y1 = M, y2 = M + 34;
+    voiceNameLabel.setBounds (300, y1, 340, 30);
+    libraryButton.setBounds (646, y1 + 1, 84, 28);
+    undoButton.setBounds (736, y1 + 1, 56, 28);
+    redoButton.setBounds (796, y1 + 1, 56, 28);
+    int hx = 300;
+    for (auto [b, w] : { std::pair<juce::Component*, int> { &openButton, 58 }, { &saveButton, 58 }, { &saveAsButton, 74 }, { &initButton, 50 } })
+    {
+        b->setBounds (hx, y2, w, 26);
+        hx += w + 4;
+    }
+    hx += 10;
+    for (auto [b, w] : { std::pair<juce::Component*, int> { &randomButton, 70 }, { &panicButton, 60 }, { &scaleBox, 72 } })
+    {
+        b->setBounds (hx, y2, w, 26);
+        hx += w + 4;
+    }
+    ledArea = { hx + 8, y2 + 9, 8 * 13, 8 };
+    scope.setBounds (906, M, W - M - 906, HEAD - 6);
+
+    // Library のページ: 上の 3 段の場所。下の段（OUTPUT と鍵盤）は残して、選んだ音色をすぐ弾けるように
+    library.setBounds (M, M + HEAD + GAP, W - 2 * M, 3 * ROW + 2 * GAP);
+    saveDialog.setBounds (content.getLocalBounds());
+    confirmDialog.setBounds (content.getLocalBounds());
 
     // rows of sections
     const std::vector<std::vector<int>> rows { { 0, 1, 2 }, { 3, 4, 5 }, { 6, 7, 8 }, { 9 } };
