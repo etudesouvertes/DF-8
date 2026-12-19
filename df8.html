@@ -1,4 +1,4 @@
-<title>Aether-8 synthesizer</title>
+<title>DF-8 synthesizer</title>
 <meta name="claude:search" content="A playable 8-voice virtual analog polyphonic synthesizer in the browser. Three oscillators, a Moog-style ladder filter and an Oberheim SEM-style morphing state-variable filter, Prophet-style poly mod, analog drift, chorus and delay. Play it with the on-screen keyboard, the computer keyboard or MIDI, and turn the knobs on a steel hardware-style panel with a live oscilloscope.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -59,7 +59,7 @@ button:focus-visible,select:focus-visible,.knob:focus-visible,input:focus-visibl
 
 <div class="band">
 <header>
-  <h1>Aether-8<small>8-voice analog modelling polysynth</small></h1>
+  <h1>DF-8<small>8-voice analog modelling polysynth</small></h1>
   <div class="scope"><canvas id="sc"></canvas><div class="stat" id="st">Audio off: press any key or click the keyboard</div><div class="leds" id="leds"></div></div>
   <div class="bar">
     <select id="pre" aria-label="Preset"></select>
@@ -286,9 +286,9 @@ const PRESETS={
  "SEM notch funk":{o1w:1,o1pw:.3,o2o:3,o2l:.5,ft:2,fmo:.5,fr:.55,fc:700,fenv:.6,fa:.001,fd:.25,fs:.05,frl:.15,aa:.001,ad:.4,as:.7,ar:.15,lpw:.25,lr:3,cho:1},
  "Init":{}
 };
-let USER={};try{USER=JSON.parse(localStorage.getItem("aether-user")||"{}")}catch(e){}
+let USER={};try{USER=JSON.parse(localStorage.getItem("df8-user")||"{}")}catch(e){}
 let S=Object.assign({},DEF,PRESETS["SEM brass"]);
-try{const s=JSON.parse(localStorage.getItem("aether-state")||"null");if(s)S=Object.assign({},DEF,s)}catch(e){}
+try{const s=JSON.parse(localStorage.getItem("df8-state")||"null");if(s)S=Object.assign({},DEF,s)}catch(e){}
 
 const $=id=>document.getElementById(id);
 const toN=(p,v)=>p.c==="e"?Math.log(v/p.a)/Math.log(p.b/p.a):p.c==="q"?Math.sqrt(Math.max(0,v)/p.b):(v-p.a)/(p.b-p.a);
@@ -318,7 +318,7 @@ function draw(k){const p=PR[k],v=S[k];
 let ctx=null,node=null,an=null,eng=null,post=null,q=[],mode="";
 const send=m=>{if(post)post(m);else q.push(m)};
 let saveT=0;
-function set(k,v){S[k]=v;draw(k);send({t:"p",k,v});clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem("aether-state",JSON.stringify(S))}catch(e){}},400)}
+function set(k,v){S[k]=v;draw(k);send({t:"p",k,v});clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem("df8-state",JSON.stringify(S))}catch(e){}},400)}
 const hist=[];const snap=()=>{hist.push(JSON.stringify(S));if(hist.length>100)hist.shift()};
 function load(o){for(const k in DEF)set(k,o[k]!==undefined?o[k]:DEF[k])}
 for(const k in DEF)draw(k);
@@ -338,7 +338,7 @@ document.querySelectorAll(".sel select").forEach(el=>el.addEventListener("change
 function fillPre(sel){$("pre").innerHTML=`<optgroup label="Factory">${Object.keys(PRESETS).map(n=>`<option>${n}</option>`).join("")}</optgroup>`+(Object.keys(USER).length?`<optgroup label="Saved">${Object.keys(USER).map(n=>`<option value="u:${n.replace(/"/g,"&quot;")}">${n.replace(/</g,"&lt;")}</option>`).join("")}</optgroup>`:"");if(sel)$("pre").value=sel}
 fillPre("SEM brass");
 $("pre").addEventListener("change",e=>{snap();const v=e.target.value;if(v.startsWith("u:"))load(USER[v.slice(2)]);else load(Object.assign({},DEF,PRESETS[v]));e.target.blur()});
-$("sv").addEventListener("click",()=>{const n="Patch "+(Object.keys(USER).length+1);USER[n]=Object.assign({},S);try{localStorage.setItem("aether-user",JSON.stringify(USER))}catch(e){}fillPre("u:"+n);$("sv").textContent="Saved";setTimeout(()=>$("sv").textContent="Save",1200)});
+$("sv").addEventListener("click",()=>{const n="Patch "+(Object.keys(USER).length+1);USER[n]=Object.assign({},S);try{localStorage.setItem("df8-user",JSON.stringify(USER))}catch(e){}fillPre("u:"+n);$("sv").textContent="Saved";setTimeout(()=>$("sv").textContent="Save",1200)});
 $("rnd").addEventListener("click",()=>{snap();const r=Math.random,o={};
  for(const k of["o1w","o2w","o3w","ft","fsm","lw","cho"])o[k]=Math.floor(r()*PR[k].o.length);
  for(const k of["o1pw","o2pw","fr","fdr","fkey","fs","as","fmo","vin","spr"])o[k]=r()*.9;
@@ -352,11 +352,11 @@ $("pan").addEventListener("click",()=>{send({t:"panic"});document.querySelectorA
 
 // audio
 const SRC=Engine.toString()+`
-class AetherProc extends AudioWorkletProcessor{
+class DF8Proc extends AudioWorkletProcessor{
  constructor(o){super();this.e=new Engine(sampleRate,o.processorOptions.p);this.port.onmessage=ev=>this.e.msg(ev.data);this.c=0}
  process(i,o){const ch=o[0];this.e.render(ch[0],ch[1]||ch[0],ch[0].length);if((this.c+=ch[0].length)>=2048){this.c=0;this.port.postMessage(this.e.v.map(v=>v.act?(v.on?2:1):0))}return true}
 }
-registerProcessor('aether',AetherProc);`;
+registerProcessor('df8',DF8Proc);`;
 $("leds").innerHTML="<i></i>".repeat(8);
 const ledEls=[...$("leds").children];
 function leds(a){a.forEach((s,i)=>ledEls[i].className=s===2?"b":s===1?"a":"")}
@@ -367,7 +367,7 @@ async function start(){
  try{
   const url=URL.createObjectURL(new Blob([SRC],{type:"application/javascript"}));
   await ctx.audioWorklet.addModule(url);
-  node=new AudioWorkletNode(ctx,"aether",{numberOfInputs:0,outputChannelCount:[2],processorOptions:{p:S}});
+  node=new AudioWorkletNode(ctx,"df8",{numberOfInputs:0,outputChannelCount:[2],processorOptions:{p:S}});
   node.port.onmessage=e=>leds(e.data);post=m=>node.port.postMessage(m);mode="AudioWorklet";
  }catch(e){
   eng=new Engine(ctx.sampleRate,S);node=ctx.createScriptProcessor(1024,0,2);
