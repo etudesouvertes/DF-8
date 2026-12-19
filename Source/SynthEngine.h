@@ -1,5 +1,5 @@
 #pragma once
-// Aether-8 DSP engine: 8-voice virtual analog, 2x oversampled.
+// DF-8 DSP engine: 8-voice virtual analog, 2x oversampled.
 //  - PolyBLEP oscillators (saw / pulse / tri / saw+pulse / sine), sub, noise, hard sync
 //  - Zero-delay-feedback Moog-style ladder (24/12 dB) with tanh input stage
 //  - Oberheim SEM-style TPT state-variable filter, LP-notch-HP morph or BP, saturating integrator
@@ -13,7 +13,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aether
+namespace df8
 {
 
 class Engine
@@ -445,4 +445,4 @@ private:
     }
 };
 
-} // namespace aether
+} // namespace df8

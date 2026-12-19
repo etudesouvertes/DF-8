@@ -30,7 +30,7 @@ int main()
     bool ok = true;
     for (const auto& c : cases)
     {
-        aether::Engine e;
+        df8::Engine e;
         for (int i = 0; i < NUM; ++i) e.p[i] = defs[i];
         for (auto [k, v] : c.v) e.p[k] = v;
         e.prepare (sr);

@@ -132,9 +132,9 @@ static const std::vector<Preset>& presets()
 }
 
 //==============================================================================
-AetherProcessor::AetherProcessor()
+DF8Processor::DF8Processor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
-      apvts (*this, nullptr, "AETHER", makeLayout())
+      apvts (*this, nullptr, "DF8", makeLayout())
 {
     const auto& defs = paramDefs();
     for (int i = 0; i < pid::NUM; ++i)
@@ -145,13 +145,13 @@ AetherProcessor::AetherProcessor()
     setCurrentProgram (0);
 }
 
-bool AetherProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+bool DF8Processor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
     const auto out = layouts.getMainOutputChannelSet();
     return out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono();
 }
 
-void AetherProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
+void DF8Processor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     for (int i = 0; i < pid::NUM; ++i) engine.p[i] = raw[(size_t) i]->load();
     engine.prepare (sampleRate);
@@ -159,7 +159,7 @@ void AetherProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     keyboardState.reset();
 }
 
-void AetherProcessor::handleMidi (const juce::MidiMessage& m)
+void DF8Processor::handleMidi (const juce::MidiMessage& m)
 {
     if (m.isNoteOn()) engine.noteOn (m.getNoteNumber(), m.getFloatVelocity());
     else if (m.isNoteOff()) engine.noteOff (m.getNoteNumber());
@@ -170,7 +170,7 @@ void AetherProcessor::handleMidi (const juce::MidiMessage& m)
     else if (m.isAllNotesOff() || m.isAllSoundOff()) engine.panic();
 }
 
-void AetherProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+void DF8Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples();
@@ -205,23 +205,23 @@ void AetherProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     int w = scopePos.load (std::memory_order_relaxed);
     for (int i = 0; i < n; ++i) { scope[w] = 0.5f * (L[i] + R[i]); w = (w + 1) & (scopeSize - 1); }
     scopePos.store (w, std::memory_order_release);
-    for (int i = 0; i < aether::Engine::N; ++i) voiceStates[i].store (engine.voiceState (i), std::memory_order_relaxed);
+    for (int i = 0; i < df8::Engine::N; ++i) voiceStates[i].store (engine.voiceState (i), std::memory_order_relaxed);
 }
 
 //==============================================================================
-int AetherProcessor::getNumPrograms() { return (int) presets().size(); }
-const juce::String AetherProcessor::getProgramName (int index)
+int DF8Processor::getNumPrograms() { return (int) presets().size(); }
+const juce::String DF8Processor::getProgramName (int index)
 {
     return juce::isPositiveAndBelow (index, (int) presets().size()) ? juce::String (presets()[(size_t) index].name) : juce::String();
 }
 
-void AetherProcessor::setParam (int index, float value)
+void DF8Processor::setParam (int index, float value)
 {
     if (auto* p = apvts.getParameter (paramDefs()[(size_t) index].id))
         p->setValueNotifyingHost (p->convertTo0to1 (value));
 }
 
-void AetherProcessor::setCurrentProgram (int index)
+void DF8Processor::setCurrentProgram (int index)
 {
     if (! juce::isPositiveAndBelow (index, (int) presets().size())) return;
     currentProgram = index;
@@ -231,7 +231,7 @@ void AetherProcessor::setCurrentProgram (int index)
     for (int i = 0; i < pid::NUM; ++i) setParam (i, vals[i]);
 }
 
-void AetherProcessor::randomise()
+void DF8Processor::randomise()
 {
     juce::Random r;
     const auto& defs = paramDefs();
@@ -256,7 +256,7 @@ void AetherProcessor::randomise()
     setParam (dmx, f() * .35f); norm (dt, .3f + f() * .6f); setParam (dfb, f() * .6f);
 }
 
-void AetherProcessor::getStateInformation (juce::MemoryBlock& destData)
+void DF8Processor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
     state.setProperty ("program", currentProgram, nullptr);
@@ -265,12 +265,18 @@ void AetherProcessor::getStateInformation (juce::MemoryBlock& destData)
     if (auto xml = state.createXml()) copyXmlToBinary (*xml, destData);
 }
 
-void AetherProcessor::setStateInformation (const void* data, int sizeInBytes)
+void DF8Processor::setStateInformation (const void* data, int sizeInBytes)
 {
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
-        if (xml->hasTagName (apvts.state.getType()))
+        if (xml->hasTagName (apvts.state.getType()) || xml->hasTagName ("AETHER"))  // AETHER は旧仮称 Aether-8 のときの保存
         {
             auto vt = juce::ValueTree::fromXml (*xml);
+            if (vt.getType() != apvts.state.getType())
+            {
+                juce::ValueTree renamed (apvts.state.getType());
+                renamed.copyPropertiesAndChildrenFrom (vt, nullptr);
+                vt = renamed;
+            }
             currentProgram = vt.getProperty ("program", 0);
             if (vt.hasProperty ("uiScale"))
                 uiScale = (float) vt.getProperty ("uiScale");
@@ -279,6 +285,6 @@ void AetherProcessor::setStateInformation (const void* data, int sizeInBytes)
         }
 }
 
-juce::AudioProcessorEditor* AetherProcessor::createEditor() { return new AetherEditor (*this); }
+juce::AudioProcessorEditor* DF8Processor::createEditor() { return new DF8Editor (*this); }
 
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new AetherProcessor(); }
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new DF8Processor(); }

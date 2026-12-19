@@ -8,10 +8,10 @@ const juce::Colour bg (0xffd5dbe0), mod (0xffe7ebee), line (0xffb9c1c7), ink (0x
 }
 
 static constexpr float kChoiceWeight = 1.6f;
-static constexpr int W = AetherEditor::kWidth, H = AetherEditor::kHeight, M = 14, HEAD = 64, ROW = 118, GAP = 8;
+static constexpr int W = DF8Editor::kWidth, H = DF8Editor::kHeight, M = 14, HEAD = 64, ROW = 118, GAP = 8;
 
 //==============================================================================
-AetherLook::AetherLook()
+DF8Look::DF8Look()
 {
     setColour (juce::ComboBox::backgroundColourId, col::bg);
     setColour (juce::ComboBox::outlineColourId, col::line);
@@ -30,7 +30,7 @@ AetherLook::AetherLook()
     setColour (juce::Slider::textBoxHighlightColourId, col::red.withAlpha (0.3f));
 }
 
-void AetherLook::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float start, float end, juce::Slider& s)
+void DF8Look::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float start, float end, juce::Slider& s)
 {
     const auto b = juce::Rectangle<int> (x, y, w, h).toFloat();
     const float r = juce::jmin (b.getWidth(), b.getHeight()) * 0.5f - 3.0f;
@@ -62,7 +62,7 @@ void AetherLook::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h
     g.drawLine ({ mid, tip }, 2.4f);
 }
 
-void AetherLook::drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& box)
+void DF8Look::drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& box)
 {
     const auto b = juce::Rectangle<int> (0, 0, w, h).toFloat().reduced (0.5f);
     g.setColour (box.findColour (juce::ComboBox::backgroundColourId));
@@ -78,18 +78,18 @@ void AetherLook::drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, 
     g.strokePath (p, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 }
 
-juce::Font AetherLook::getComboBoxFont (juce::ComboBox& box)
+juce::Font DF8Look::getComboBoxFont (juce::ComboBox& box)
 {
     return juce::FontOptions (juce::jmin (15.0f, (float) box.getHeight() * 0.52f));
 }
 
-void AetherLook::positionComboBoxText (juce::ComboBox& box, juce::Label& label)
+void DF8Look::positionComboBoxText (juce::ComboBox& box, juce::Label& label)
 {
     label.setBounds (2, 1, box.getWidth() - 20, box.getHeight() - 2);  // 右の 18px は矢印
     label.setFont (getComboBoxFont (box));
 }
 
-juce::Label* AetherLook::createSliderTextBox (juce::Slider& s)
+juce::Label* DF8Look::createSliderTextBox (juce::Slider& s)
 {
     auto* l = LookAndFeel_V4::createSliderTextBox (s);
     l->setFont (juce::FontOptions (12.5f));
@@ -108,7 +108,7 @@ void Scope::paint (juce::Graphics& g)
     g.setColour (juce::Colours::white.withAlpha (0.08f));
     g.drawHorizontalLine (getHeight() / 2, 6.0f, b.getWidth() - 6.0f);
 
-    constexpr int S = AetherProcessor::scopeSize, view = 900;
+    constexpr int S = DF8Processor::scopeSize, view = 900;
     const int end = proc.scopePos.load (std::memory_order_acquire);
     int startIdx = (end - view - 1024 + S) & (S - 1);
     for (int i = 0; i < 1024; ++i) // trigger on rising zero crossing
@@ -129,7 +129,7 @@ void Scope::paint (juce::Graphics& g)
 }
 
 //==============================================================================
-AetherEditor::AetherEditor (AetherProcessor& p)
+DF8Editor::DF8Editor (DF8Processor& p)
     : AudioProcessorEditor (&p), proc (p), scope (p),
       keyboard (p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard)
 {
@@ -242,7 +242,7 @@ AetherEditor::AetherEditor (AetherProcessor& p)
     startTimerHz (20);
 }
 
-AetherEditor::~AetherEditor()
+DF8Editor::~DF8Editor()
 {
     if (std::abs (uiScale - savedScale) > 0.0005f)  // 変えてすぐ閉じたときも覚える
         AppSettings::setValue ("uiScale", juce::roundToInt (uiScale * 1000.0f) / 1000.0);
@@ -250,7 +250,7 @@ AetherEditor::~AetherEditor()
 }
 
 // ウィンドウのある画面（まだ画面に出ていなければメイン画面）。2 つの画面にまたがるときは、重なりの大きい方
-const juce::Displays::Display* AetherEditor::currentDisplay() const
+const juce::Displays::Display* DF8Editor::currentDisplay() const
 {
     const auto& displays = juce::Desktop::getInstance().getDisplays();
     if (getPeer() != nullptr)
@@ -259,7 +259,7 @@ const juce::Displays::Display* AetherEditor::currentDisplay() const
     return displays.getPrimaryDisplay();
 }
 
-float AetherEditor::maxScale() const
+float DF8Editor::maxScale() const
 {
     float m = kMaxScale;
     if (const auto* d = currentDisplay())
@@ -267,14 +267,14 @@ float AetherEditor::maxScale() const
     return juce::jmax (kMinScale, m);
 }
 
-void AetherEditor::setUiScale (float scale)
+void DF8Editor::setUiScale (float scale)
 {
     uiScale = juce::jlimit (kMinScale, maxScale(), scale);
     updateSize();
     refreshScaleBox();
 }
 
-void AetherEditor::refreshScaleBox()
+void DF8Editor::refreshScaleBox()
 {
     const int pct = juce::roundToInt (uiScale * 100.0f);
     for (int i = 0; i < scaleBox.getNumItems(); ++i)
@@ -285,7 +285,7 @@ void AetherEditor::refreshScaleBox()
         scaleBox.setText (juce::String (pct) + "%", juce::dontSendNotification);  // 角のドラッグで決めた半端な大きさ
 }
 
-void AetherEditor::updateSize()
+void DF8Editor::updateSize()
 {
     // 制限を変える途中で一時的に違う大きさになっても、拡大率は変えない
     const float target = uiScale;
@@ -300,10 +300,10 @@ void AetherEditor::updateSize()
     resized();
 }
 
-void AetherEditor::timerCallback()
+void DF8Editor::timerCallback()
 {
     bool changed = false;
-    for (int i = 0; i < aether::Engine::N; ++i)
+    for (int i = 0; i < df8::Engine::N; ++i)
     {
         const int s = proc.voiceStates[i].load (std::memory_order_relaxed);
         if (s != lastStates[i]) { lastStates[i] = s; changed = true; }
@@ -327,17 +327,17 @@ void AetherEditor::timerCallback()
         presetBox.setSelectedId (proc.getCurrentProgram() + 1, juce::dontSendNotification);
 }
 
-void AetherEditor::paint (juce::Graphics& g)
+void DF8Editor::paint (juce::Graphics& g)
 {
     g.fillAll (col::bg);  // 拡大率で端数が出たときの縁
 }
 
-void AetherEditor::paintContent (juce::Graphics& g)
+void DF8Editor::paintContent (juce::Graphics& g)
 {
     g.fillAll (col::bg);
     g.setColour (col::ink);
     g.setFont (juce::FontOptions (34.0f, juce::Font::bold));
-    g.drawText ("Aether-8", M, M - 4, 190, 40, juce::Justification::centredLeft);
+    g.drawText ("DF-8", M, M - 4, 190, 40, juce::Justification::centredLeft);
     g.setColour (col::mute);
     g.setFont (juce::FontOptions (13.0f));
     g.drawText ("8-voice analog modelling polysynth", M + 2, M + 34, 260, 18, juce::Justification::centredLeft);
@@ -354,7 +354,7 @@ void AetherEditor::paintContent (juce::Graphics& g)
         g.drawText (s.title, s.bounds.getX() + 10, s.bounds.getY() + 6, s.bounds.getWidth() - 20, 14, juce::Justification::centredLeft);
     }
 
-    for (int i = 0; i < aether::Engine::N; ++i)
+    for (int i = 0; i < df8::Engine::N; ++i)
     {
         const auto r = juce::Rectangle<float> ((float) ledArea.getX() + i * 13.0f, (float) ledArea.getY(), 8.0f, 8.0f);
         const int s = lastStates[i];
@@ -363,7 +363,7 @@ void AetherEditor::paintContent (juce::Graphics& g)
     }
 }
 
-void AetherEditor::resized()
+void DF8Editor::resized()
 {
     // 角のドラッグや DAW が大きさを変えたときも、幅から拡大率を決め直す
     if (getWidth() > 0 && ! settingSize)
@@ -374,7 +374,7 @@ void AetherEditor::resized()
     layoutContent();
 }
 
-void AetherEditor::layoutContent()
+void DF8Editor::layoutContent()
 {
     // header
     presetBox.setBounds (300, M + 4, 200, 32);

@@ -5,7 +5,7 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
-$version = (Select-String -Path "CMakeLists.txt" -Pattern 'project\(Aether8 VERSION ([0-9.]+)\)').Matches[0].Groups[1].Value
+$version = (Select-String -Path "CMakeLists.txt" -Pattern 'project\(DF8 VERSION ([0-9.]+)\)').Matches[0].Groups[1].Value
 $juce = "external\JUCE\modules"
 
 function Read-Text([string]$path) { [IO.File]::ReadAllText((Resolve-Path $path)) }
@@ -32,4 +32,4 @@ foreach ($name in $licences.Keys) { $text += "`n`n$line`n$name`n$line`n`n" + $li
 $text = (($text + "`n") -replace "`r`n", "`n") -replace "`n", "`r`n"
 # UTF-8 (BOM 付き。古いメモ帳でも文字化けしない)、改行は CRLF
 [IO.File]::WriteAllText((Join-Path $root "Packaging\THIRD-PARTY.txt"), $text, (New-Object System.Text.UTF8Encoding $true))
-Write-Host "Wrote Packaging\THIRD-PARTY.txt (Aether-8 $version, $($licences.Count) licence texts)"
+Write-Host "Wrote Packaging\THIRD-PARTY.txt (DF-8 $version, $($licences.Count) licence texts)"

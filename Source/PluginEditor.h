@@ -1,10 +1,10 @@
 #pragma once
 #include "PluginProcessor.h"
 
-class AetherLook : public juce::LookAndFeel_V4
+class DF8Look : public juce::LookAndFeel_V4
 {
 public:
-    AetherLook();
+    DF8Look();
     void drawRotarySlider (juce::Graphics&, int x, int y, int w, int h, float pos, float start, float end, juce::Slider&) override;
     juce::Label* createSliderTextBox (juce::Slider&) override;
     void drawComboBox (juce::Graphics&, int w, int h, bool down, int bx, int by, int bw, int bh, juce::ComboBox&) override;
@@ -15,18 +15,18 @@ public:
 class Scope : public juce::Component, private juce::Timer
 {
 public:
-    explicit Scope (AetherProcessor& p) : proc (p) { startTimerHz (30); }
+    explicit Scope (DF8Processor& p) : proc (p) { startTimerHz (30); }
     void paint (juce::Graphics&) override;
 private:
     void timerCallback() override { repaint(); }
-    AetherProcessor& proc;
+    DF8Processor& proc;
 };
 
-class AetherEditor : public juce::AudioProcessorEditor, private juce::Timer
+class DF8Editor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
-    explicit AetherEditor (AetherProcessor&);
-    ~AetherEditor() override;
+    explicit DF8Editor (DF8Processor&);
+    ~DF8Editor() override;
     void paint (juce::Graphics&) override;
     void resized() override;  // 大きさから拡大率を決め、中身を配置する
 
@@ -63,8 +63,8 @@ private:
 
     void timerCallback() override;
 
-    AetherProcessor& proc;
-    AetherLook look;
+    DF8Processor& proc;
+    DF8Look look;
     Content content;
     float uiScale = 1.0f, savedScale = -1.0f;
     bool settingSize = false;
@@ -77,7 +77,7 @@ private:
     Scope scope;
     juce::MidiKeyboardComponent keyboard;
     juce::Rectangle<int> ledArea;
-    int lastStates[aether::Engine::N] {};
+    int lastStates[df8::Engine::N] {};
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AetherEditor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DF8Editor)
 };

@@ -1,10 +1,10 @@
-﻿Aether-8 0.1.0 - third-party components / 使っている部品
+﻿DF-8 0.1.0 - third-party components / 使っている部品
 
-Aether-8 includes the following software. Their licence texts follow.
-Aether-8 は、次のソフトウェアを含んでいます。各ライセンスの全文は、この後に続きます。
+DF-8 includes the following software. Their licence texts follow.
+DF-8 は、次のソフトウェアを含んでいます。各ライセンスの全文は、この後に続きます。
 
 - JUCE 9.0.6 (https://juce.com), used under the GNU Affero General Public License v3 (see LICENSE.txt).
-  JUCE includes the components below, which are compiled into Aether-8:
+  JUCE includes the components below, which are compiled into DF-8:
   - zlib (Zlib licence)
   - HarfBuzz (MIT-style licence)
   - SheenBidi (Apache License 2.0)

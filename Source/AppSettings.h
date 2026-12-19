@@ -2,14 +2,14 @@
 
 #include <juce_core/juce_core.h>
 
-// アプリの設定（音色とは別。%APPDATA%\Etudes ouvertes\Aether-8\settings.json、UTF-8 の JSON）
+// アプリの設定（音色とは別。%APPDATA%\Etudes ouvertes\DF-8\settings.json、UTF-8 の JSON）
 //   知らないキーは残したまま書き換える（AD-6 の AppSettings.h と同じ形）
 namespace AppSettings
 {
 inline juce::File file()
 {
     return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
-        .getChildFile ("Etudes ouvertes").getChildFile ("Aether-8").getChildFile ("settings.json");
+        .getChildFile ("Etudes ouvertes").getChildFile ("DF-8").getChildFile ("settings.json");
 }
 
 inline juce::var read()
@@ -19,7 +19,7 @@ inline juce::var read()
     if (f.existsAsFile() && juce::JSON::parse (f.loadFileAsString(), v).wasOk() && v.getDynamicObject() != nullptr)
         return v;
     auto* o = new juce::DynamicObject();
-    o->setProperty ("format", "Aether-8 Settings");
+    o->setProperty ("format", "DF-8 Settings");
     o->setProperty ("version", 1);
     return juce::var (o);
 }

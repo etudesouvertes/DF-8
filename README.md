@@ -1,4 +1,4 @@
-# Aether-8
+# DF-8
 
 8ボイスのバーチャルアナログ・ポリシンセ（JUCE 9 / VST3・スタンドアロン）。
 
@@ -18,16 +18,16 @@
 ```powershell
 git submodule update --init
 cmake -S . -B build -G "Visual Studio 18 2026" -A x64
-cmake --build build --config Release --target Aether8_VST3 Aether8_Standalone Aether8EngineTest
+cmake --build build --config Release --target DF8_VST3 DF8_Standalone DF8EngineTest
 ```
 
-成果物は `build/Aether8_artefacts/Release/VST3/Aether-8.vst3` と `build/Aether8_artefacts/Release/Standalone/Aether-8.exe` です。
+成果物は `build/DF8_artefacts/Release/VST3/DF-8.vst3` と `build/DF8_artefacts/Release/Standalone/DF-8.exe` です。
 インストールするときは、管理者の PowerShell で `scripts/install_vst3.ps1` を実行します（`VST3\Etudes ouvertes` に写します）。
 
 ## テスト
-`build/Release/Aether8EngineTest.exe` は、どのフィルターモデルとボイスモードでも NaN やクリップが出ないことを確かめ、処理速度も測ります（JUCE を使いません）。
+`build/Release/DF8EngineTest.exe` は、どのフィルターモデルとボイスモードでも NaN やクリップが出ないことを確かめ、処理速度も測ります（JUCE を使いません）。
 
 ## ライセンス
-Aether-8 は [GNU Affero General Public License v3](LICENSE)（AGPLv3）で公開するフリーソフトウェアです。無料で使え、改変・再配布もできます。改変したものを配るときは、同じ AGPLv3 でソースも公開してください。Aether-8 で作った音や音色は、ご自由にお使いください。
+DF-8 は [GNU Affero General Public License v3](LICENSE)（AGPLv3）で公開するフリーソフトウェアです。無料で使え、改変・再配布もできます。改変したものを配るときは、同じ AGPLv3 でソースも公開してください。DF-8 で作った音や音色は、ご自由にお使いください。
 Études ouvertes のロゴ（[Resources/Icons](Resources/Icons/README.md)）は AGPLv3 の対象外です（© 2026 Études ouvertes. All rights reserved）。改変版を配るときは、ロゴを外すか差し替えてください。
 使っている部品（JUCE・VST3 SDK など）のライセンスは [Packaging/THIRD-PARTY.txt](Packaging/THIRD-PARTY.txt) にあります。部品やその版を変えたら `scripts/make_third_party.ps1` で作り直します。
