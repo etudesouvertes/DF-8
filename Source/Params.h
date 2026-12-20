@@ -7,7 +7,7 @@ enum Id
 {
     o1w, o1o, o1pw, o1l, sub,
     o2w, o2o, o2s, o2f, o2pw, o2l, sync,
-    o3w, o3o, o3f, o3l, noise,
+    o3w, o3o, o3f, o3l, ring, noise,
     ft, fsm, fc, fr, fdr, fenv, fkey, fvel, fmo,
     fa, fd, fs, frl,
     aa, ad, as, ar, avel,

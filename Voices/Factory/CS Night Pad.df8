@@ -11,8 +11,8 @@
     "Long Tail"
   ],
   "comment": "Yamaha CS style pad: two saws a little apart, the 12 dB filter swells and slowly falls back, long echoes.",
-  "created": "2026-12-21T07:20:30.109+09:00",
-  "modified": "2026-12-21T07:20:30.109+09:00",
+  "created": "2026-12-21T08:02:53.342+09:00",
+  "modified": "2026-12-21T08:02:53.342+09:00",
   "params": {
     "o1w": "Saw",
     "o1o": "8'",
@@ -30,6 +30,7 @@
     "o3o": "8'",
     "o3f": 0.0,
     "o3l": 0.0,
+    "ring": 0.0,
     "noise": 0.0,
     "ft": "Ladder 12",
     "fsm": "Morph",

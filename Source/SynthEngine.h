@@ -431,7 +431,7 @@ private:
         x.p3 += x.i3; if (x.p3 >= 1.0f) x.p3 -= 1.0f;
 
         const float nz = rnd();
-        const float in = (o1 * p[pid::o1l] + o2 * p[pid::o2l] + o3 * p[pid::o3l] + sb * p[pid::sub] + nz * p[pid::noise]) * 0.55f * x.dg + nz * 1e-6f;
+        const float in = (o1 * p[pid::o1l] + o2 * p[pid::o2l] + o3 * p[pid::o3l] + o1 * o2 * p[pid::ring] + sb * p[pid::sub] + nz * p[pid::noise]) * 0.55f * x.dg + nz * 1e-6f;
 
         float g = x.g;
         if (p[pid::pmC] > 0.5f && pmO2 > 0.0f) g *= 1.0f + pmO2 * o2 * 0.85f;

@@ -10,8 +10,8 @@
     "Long Tail"
   ],
   "comment": "Yamaha CS style strings: saw and a modulated pulse, an open 12 dB filter, chorus I+II, wide.",
-  "created": "2026-12-21T07:20:30.109+09:00",
-  "modified": "2026-12-21T07:20:30.109+09:00",
+  "created": "2026-12-21T08:02:53.342+09:00",
+  "modified": "2026-12-21T08:02:53.342+09:00",
   "params": {
     "o1w": "Saw",
     "o1o": "8'",
@@ -29,6 +29,7 @@
     "o3o": "8'",
     "o3f": 0.0,
     "o3l": 0.0,
+    "ring": 0.0,
     "noise": 0.0,
     "ft": "Ladder 12",
     "fsm": "Morph",

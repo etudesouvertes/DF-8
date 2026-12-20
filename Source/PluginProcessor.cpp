@@ -26,6 +26,7 @@ const std::array<ParamDef, pid::NUM>& paramDefs()
         { "o3o",  "Osc C Octave",    PD::Choice, 0, 4, 1, 1, "", oct },
         { "o3f",  "Osc C Fine",      PD::Lin, -50, 50, -5, 0, "ct", {} },
         { "o3l",  "Osc C Level",     PD::Lin, 0, 1, 0, 0, "pct", {} },
+        { "ring", "Ring Mod",        PD::Lin, 0, 1, 0, 0, "pct", {} },  // Osc A × Osc B
         { "noise","Noise",           PD::Lin, 0, 1, 0, 0, "pct", {} },
         { "ft",   "Filter Model",    PD::Choice, 0, 3, 0, 1, "", { "Ladder 24", "Ladder 12", "SEM", "SEM>Ladder" } },
         { "fsm",  "SEM Output",      PD::Choice, 0, 1, 0, 1, "", { "Morph", "Band" } },
@@ -248,6 +249,7 @@ void DF8Processor::randomiseValues()
     setParam (o2f, f() * 30 - 15);
     setParam (o1l, .5f + f() * .5f); setParam (o2l, f()); setParam (o3l, f() < .5f ? 0 : f() * .6f);
     setParam (sub, f() < .6f ? 0 : f() * .6f); setParam (noise, f() < .8f ? 0 : f() * .3f);
+    setParam (ring, f() < .8f ? 0 : f() * .6f);
     norm (fc, .25f + f() * .55f); setParam (fenv, f() * 1.4f - .4f);
     norm (fa, f() * .6f); norm (fd, .2f + f() * .6f); norm (frl, .2f + f() * .6f);
     norm (aa, f() < .6f ? 0 : f() * .7f); norm (ad, .3f + f() * .5f); norm (ar, .2f + f() * .6f);
@@ -507,6 +509,17 @@ void DF8Processor::setStateInformation (const void* data, int sizeInBytes)
 
             for (auto key : { "program", "uiScale", "voiceInfo", "voiceFile", "voiceModified", "factoryProgram" })
                 vt.removeProperty (key, nullptr);
+            // 前の版の状態に無いパラメーター（あとから足したもの）は初期値に。
+            // 書いておかないと replaceState は今の値をそのまま残す
+            for (const auto& d : paramDefs())
+                if (! vt.getChildWithProperty ("id", d.id).isValid())
+                    if (auto* rp = apvts.getParameter (d.id))
+                    {
+                        juce::ValueTree child ("PARAM");
+                        child.setProperty ("id", d.id, nullptr);
+                        child.setProperty ("value", rp->convertFrom0to1 (rp->getDefaultValue()), nullptr);
+                        vt.appendChild (child, nullptr);
+                    }
             apvts.replaceState (vt);
             // 値を段階にきっちり合わせ直す。replaceState は「段階に丸めると同じ値」なら書き戻さないので、
             // 選択式に 0.885 のような値が入っていると、そのまま残ってしまう（AD-6 と同じ）

@@ -44,9 +44,9 @@ inline juce::String tagKey (const juce::String& s)
 
 // あとから足したパラメーター。古いファイルに無いのは当たり前なので、足りない値として数えない（初期値で読む）。
 // パラメーターを増やしたら、ここに足す
-inline bool isAddedLater (const juce::String&)
+inline bool isAddedLater (const juce::String& paramId)
 {
-    return false;
+    return paramId == "ring";  // リングモジュレーター（Osc A × Osc B）
 }
 
 // 確認用ツールで別のフォルダーを使うとき

@@ -152,7 +152,7 @@ DF8Editor::DF8Editor (DF8Processor& p)
     sections = {
         { "OSC A", { o1w, o1o, o1pw, o1l, sub }, {} },
         { "OSC B", { o2w, o2o, o2s, o2f, o2pw, o2l, sync }, {} },
-        { "OSC C / NOISE", { o3w, o3o, o3f, o3l, noise }, {} },
+        { "OSC C / RING / NOISE", { o3w, o3o, o3f, o3l, ring, noise }, {} },
         { "FILTER", { ft, fsm, fc, fr, fdr, fenv, fkey, fvel, fmo }, {} },
         { "FILTER ENV", { fa, fd, fs, frl }, {} },
         { "AMP ENV", { aa, ad, as, ar, avel }, {} },
@@ -164,7 +164,7 @@ DF8Editor::DF8Editor (DF8Processor& p)
     static const char* shortNames[pid::NUM] = {
         "Wave", "Octave", "PW", "Level", "Sub",
         "Wave", "Octave", "Semi", "Fine", "PW", "Level", "Sync A>B",
-        "Wave", "Octave", "Fine", "Level", "Noise",
+        "Wave", "Octave", "Fine", "Level", "Ring", "Noise",
         "Model", "SEM out", "Cutoff", "Reso", "Drive", "Env", "Key", "Vel", "Morph",
         "Attack", "Decay", "Sustain", "Release",
         "Attack", "Decay", "Sustain", "Release", "Vel",

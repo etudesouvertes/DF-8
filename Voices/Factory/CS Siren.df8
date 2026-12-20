@@ -9,8 +9,8 @@
     "Bright"
   ],
   "comment": "Yamaha CS style siren: the LFO swings the pitch by most of an octave, a resonant 12 dB filter follows.",
-  "created": "2026-12-21T07:20:30.109+09:00",
-  "modified": "2026-12-21T07:20:30.109+09:00",
+  "created": "2026-12-21T08:02:53.342+09:00",
+  "modified": "2026-12-21T08:02:53.342+09:00",
   "params": {
     "o1w": "Saw+Pulse",
     "o1o": "8'",
@@ -28,6 +28,7 @@
     "o3o": "8'",
     "o3f": 0.0,
     "o3l": 0.0,
+    "ring": 0.0,
     "noise": 0.0,
     "ft": "Ladder 12",
     "fsm": "Morph",

@@ -173,6 +173,22 @@ void fileFormatTest (const juce::File& root)
                                            && msg.contains ("1 unknown"), msg);
     check ("Empty name falls back to the file name", p.getVoiceInfo().name == "Odd", p.getVoiceInfo().name);
 
+    // あとから足した Ring（リングモジュレーター）: 前の版のファイルに無くても知らせずに 0 で読む
+    {
+        const auto noRing = root.getChildFile ("No Ring.df8");
+        VoiceFile::Info ri;
+        ri.name = "No Ring";
+        p.saveVoice (noRing, ri, msg);
+        auto v = juce::JSON::parse (noRing.loadFileAsString());
+        const bool hadRing = v["params"].getDynamicObject()->hasProperty ("ring");
+        v["params"].getDynamicObject()->removeProperty ("ring");
+        noRing.replaceWithText (juce::JSON::toString (v));
+        setValue (p, "ring", 0.6f);
+        const bool ok = p.loadVoice (noRing, msg);
+        check ("Ring is saved, and a file without it loads with Ring 0 and no warning",
+               hadRing && ok && value (p, "ring") == 0.0f && ! msg.contains ("missing"), msg);
+    }
+
     // 元に戻す: 読み込みは 1 回分で、音色名とファイルも戻る
     p.clearHistory();
     p.loadVoice (file, msg);
@@ -229,6 +245,23 @@ void stateTest (const juce::File& root)
            b.getVoiceInfo().name);
     check ("Window size comes back, history is cleared", std::abs (b.uiScale.load() - 1.25f) < 1.0e-6f && ! b.canUndo());
     check ("The .df8 file is not read again (the project keeps its own values)", std::abs (value (b, "fr") - 0.77f) < 1.0e-4f);
+
+    // 前の版の状態（Ring が無い）を読むと、Ring は今の値のままでなく初期値の 0 に
+    {
+        auto xml = juce::AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize());
+        for (auto* e : xml->getChildWithTagNameIterator ("PARAM"))
+            if (e->getStringAttribute ("id") == "ring")
+            {
+                xml->removeChildElement (e, true);
+                break;
+            }
+        juce::MemoryBlock old;
+        juce::AudioProcessor::copyXmlToBinary (*xml, old);
+        setValue (b, "ring", 0.6f);
+        b.setStateInformation (old.getData(), (int) old.getSize());
+        check ("An old state without Ring sets Ring back to 0", value (b, "ring") == 0.0f && std::abs (value (b, "fr") - 0.77f) < 1.0e-4f,
+               juce::String (value (b, "ring")));
+    }
 
     // ライブラリーより前の状態（"program" だけ）と、旧仮称 Aether-8 の状態
     for (const char* tag : { "DF8", "AETHER" })

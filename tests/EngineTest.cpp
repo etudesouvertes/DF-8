@@ -4,7 +4,7 @@
 #include <cstdio>
 
 static const float defs[pid::NUM] = {
-    0,2,.5f,.8f,0, 0,2,0,7,.5f,.6f,0, 0,1,-5,0,0,
+    0,2,.5f,.8f,0, 0,2,0,7,.5f,.6f,0, 0,1,-5,0,0,0,
     0,0,1400,.2f,.3f,.4f,.5f,.3f,0, .003f,.45f,.3f,.4f, .003f,.5f,.8f,.35f,.5f,
     0,0,0,0,0, 0,0,5,0,0,0, 0,.3f,0,.35f,.5f,2, 0,.1f,.35f,.35f,0,.7f };
 
@@ -22,6 +22,7 @@ int main()
         { "polymod FM+sync", { {pmO2,1},{pmF,1},{pmC,1},{pmFe,1},{sync,1},{pmPW,1} } },
         { "unison drive chorus delay", { {vm,1},{drv,1},{cho,3},{dmx,1},{dfb,.95f},{fdr,1} } },
         { "mono glide", { {vm,2},{gl,.3f} } },
+        { "ring mod", { {ring,1},{o2s,5},{o2f,23},{o1l,0},{o2l,0} } },
     };
     const double sr = 48000;
     const int len = 48000 * 2, blk = 256;

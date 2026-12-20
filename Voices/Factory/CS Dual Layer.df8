@@ -10,8 +10,8 @@
     "Evolving"
   ],
   "comment": "Yamaha CS style two-layer patch: a saw at 8' and a pulse at 4' slightly apart, chorus I+II, slow tremolo.",
-  "created": "2026-12-21T07:20:30.109+09:00",
-  "modified": "2026-12-21T07:20:30.109+09:00",
+  "created": "2026-12-21T08:02:53.342+09:00",
+  "modified": "2026-12-21T08:02:53.342+09:00",
   "params": {
     "o1w": "Saw",
     "o1o": "8'",
@@ -29,6 +29,7 @@
     "o3o": "16'",
     "o3f": 0.0,
     "o3l": 0.25,
+    "ring": 0.0,
     "noise": 0.0,
     "ft": "Ladder 12",
     "fsm": "Morph",
