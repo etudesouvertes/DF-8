@@ -85,13 +85,17 @@ void fileFormatTest (const juce::File& root)
     juce::StringArray names;
     for (int i = 0; i < p.getNumPrograms(); ++i)
         names.add (p.getProgramName (i));
-    check ("Program list = Init + 22 factory voices, sorted by category then name",
-           names == juce::StringArray { "Init", "Brass: P5 Brass", "Brass: SEM Brass", "Strings: P5 Strings", "Woodwind: P5 Reed",
-                                        "Pad: Analog Pad", "Pad: P5 Poly Pad", "Keys: P5 Clav", "Keys: SEM Notch Funk",
-                                        "E.Piano: P5 Tine Piano", "Organ: P5 Square Organ", "Bass: Ladder Bass", "Bass: P5 Pulse Bass",
-                                        "Lead: P5 Sync Sweep", "Lead: Sync Lead", "Lead: Unison Monster",
-                                        "Bell: P5 Poly Mod Chime", "Bell: Poly Mod Bell", "Mallet: P5 Marimba", "Pluck: P5 Pluck",
-                                        "Percussion: P5 Synth Tom", "FX: P5 Random Filter", "Other: P5 Poly Unison" },
+    // Init のあと、同梱の音色がカテゴリーの順、同じカテゴリーの中は名前の順に並ぶ
+    bool ordered = names.size() == 1 + (int) FactoryVoices::embedded().size() && names[0] == "Init";
+    for (int i = 2; i < names.size(); ++i)
+    {
+        const auto ca = VoiceFile::categories().indexOf (names[i - 1].upToFirstOccurrenceOf (": ", false, false));
+        const auto cb = VoiceFile::categories().indexOf (names[i].upToFirstOccurrenceOf (": ", false, false));
+        const auto na = names[i - 1].fromFirstOccurrenceOf (": ", false, false), nb = names[i].fromFirstOccurrenceOf (": ", false, false);
+        ordered = ordered && ca >= 0 && cb >= 0 && (ca < cb || (ca == cb && na.compareNatural (nb) < 0));
+    }
+    check ("Program list = Init + every factory voice, sorted by category then name",
+           ordered && names.contains ("Brass: SEM Brass") && names.contains ("Bass: Ladder Bass"),
            names.joinIntoString (", "));
     check ("Starts with SEM Brass, unmodified, no undo history",
            p.getVoiceInfo().name == "SEM Brass" && ! p.isVoiceModified() && ! p.canUndo(), p.getVoiceInfo().name);
@@ -109,7 +113,7 @@ void fileFormatTest (const juce::File& root)
             ++badFactory;
     }
     check ("Every factory voice has all values, a category, and a file name matching its name",
-           badFactory == 0 && FactoryVoices::embedded().size() == 22, juce::String (badFactory) + " bad");
+           badFactory == 0 && FactoryVoices::embedded().size() == 37, juce::String (badFactory) + " bad");
 
     // 保存して読み直すと同じ値
     p.randomise();
