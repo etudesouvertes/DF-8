@@ -85,9 +85,13 @@ void fileFormatTest (const juce::File& root)
     juce::StringArray names;
     for (int i = 0; i < p.getNumPrograms(); ++i)
         names.add (p.getProgramName (i));
-    check ("Program list = Init + 7 factory voices, sorted by category then name",
-           names == juce::StringArray { "Init", "Brass: SEM Brass", "Pad: Analog Pad", "Keys: SEM Notch Funk", "Bass: Ladder Bass",
-                                        "Lead: Sync Lead", "Lead: Unison Monster", "Bell: Poly Mod Bell" },
+    check ("Program list = Init + 22 factory voices, sorted by category then name",
+           names == juce::StringArray { "Init", "Brass: P5 Brass", "Brass: SEM Brass", "Strings: P5 Strings", "Woodwind: P5 Reed",
+                                        "Pad: Analog Pad", "Pad: P5 Poly Pad", "Keys: P5 Clav", "Keys: SEM Notch Funk",
+                                        "E.Piano: P5 Tine Piano", "Organ: P5 Square Organ", "Bass: Ladder Bass", "Bass: P5 Pulse Bass",
+                                        "Lead: P5 Sync Sweep", "Lead: Sync Lead", "Lead: Unison Monster",
+                                        "Bell: P5 Poly Mod Chime", "Bell: Poly Mod Bell", "Mallet: P5 Marimba", "Pluck: P5 Pluck",
+                                        "Percussion: P5 Synth Tom", "FX: P5 Random Filter", "Other: P5 Poly Unison" },
            names.joinIntoString (", "));
     check ("Starts with SEM Brass, unmodified, no undo history",
            p.getVoiceInfo().name == "SEM Brass" && ! p.isVoiceModified() && ! p.canUndo(), p.getVoiceInfo().name);
@@ -105,7 +109,7 @@ void fileFormatTest (const juce::File& root)
             ++badFactory;
     }
     check ("Every factory voice has all values, a category, and a file name matching its name",
-           badFactory == 0 && FactoryVoices::embedded().size() == 7, juce::String (badFactory) + " bad");
+           badFactory == 0 && FactoryVoices::embedded().size() == 22, juce::String (badFactory) + " bad");
 
     // 保存して読み直すと同じ値
     p.randomise();
@@ -187,8 +191,9 @@ void fileFormatTest (const juce::File& root)
     check ("Init is one undo step", p.undo() && p.getVoiceInfo().name == "Round Trip");
 
     // DAW のプログラム
-    p.setCurrentProgram (4);
-    check ("Choosing a program loads the factory voice", p.getVoiceInfo().name == "Ladder Bass" && p.getCurrentProgram() == 4
+    const int bassProgram = names.indexOf ("Bass: Ladder Bass");
+    p.setCurrentProgram (bassProgram);
+    check ("Choosing a program loads the factory voice", p.getVoiceInfo().name == "Ladder Bass" && p.getCurrentProgram() == bassProgram
                                                              && (int) value (p, "vm") == 2, p.getVoiceInfo().name);
     p.setCurrentProgram (0);
     check ("Program 0 is Init", p.getVoiceInfo().name == "Init" && p.getCurrentProgram() == 0);
@@ -361,7 +366,7 @@ void factoryTest (const juce::File& root)
     root.deleteRecursively();
     const auto items = FactoryVoices::embedded();
     const auto dir = FactoryVoices::folder();
-    check ("First install writes every voice", FactoryVoices::install (items) == 7 && dir.findChildFiles (juce::File::findFiles, false).size() == 7);
+    check ("First install writes every voice", FactoryVoices::install (items) == (int) items.size() && dir.findChildFiles (juce::File::findFiles, false).size() == (int) items.size());
     check ("Second install writes nothing", FactoryVoices::install (items) == 0);
     dir.getChildFile ("Sync Lead.df8").deleteFile();
     const auto bass = dir.getChildFile ("Ladder Bass.df8");
