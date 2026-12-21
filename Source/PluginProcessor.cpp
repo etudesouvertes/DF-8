@@ -75,6 +75,20 @@ const std::array<ParamDef, pid::NUM>& paramDefs()
         { "rvd",  "Reverb Decay",    PD::Exp, .3f, 10, 2, 0, "s", {} },
         { "rvm",  "Reverb Mix",      PD::Lin, 0, 1, 0, 0, "pct", {} },
         { "vol",  "Volume",          PD::Lin, 0, 1, .7f, 0, "pct", {} },
+        // ディレイとリバーブの追加（初期値は前からの固定の値。前の音色は同じ音で鳴る）
+        { "dmd",  "Delay Mode",      PD::Choice, 0, 2, 0, 1, "", { "Ping-Pong", "Stereo", "Mono" } },
+        { "dsy",  "Delay Sync",      PD::Choice, 0, 14, 0, 1, "", { "Off", "1/32", "1/16T", "1/16", "1/16D", "1/8T", "1/8", "1/8D",
+                                                                    "1/4T", "1/4", "1/4D", "1/2T", "1/2", "1/2D", "1/1" } },
+        { "dhc",  "Delay Hi Cut",    PD::Exp, 500, 16000, 3291, 0, "hz", {} },  // 3291 Hz = 前の固定の値（48 kHz のとき）
+        { "dlc",  "Delay Lo Cut",    PD::Exp, 20, 2000, 20, 0, "hpf", {} },     // 20 Hz = 切
+        { "dwo",  "Delay Wow",       PD::Lin, 0, 1, 0, 0, "pct", {} },
+        { "rvp",  "Reverb Pre-delay",PD::Sq, 0, .25f, 0, 0, "s", {} },          // 部屋ごとの間（Hall は 18 ms）に足す
+        { "rvn",  "Reverb Tone",     PD::Lin, -1, 1, 0, 0, "bi", {} },          // 響きの高い音の減り方（±2 オクターブ）
+        { "rvl",  "Reverb Lo Cut",   PD::Exp, 20, 1000, 20, 0, "hpf", {} },
+        { "fxDrv","Drive On",        PD::Choice, 0, 1, 1, 1, "", offOn },
+        { "fxCho","Chorus On",       PD::Choice, 0, 1, 1, 1, "", offOn },
+        { "fxDly","Delay On",        PD::Choice, 0, 1, 1, 1, "", offOn },
+        { "fxRev","Reverb On",       PD::Choice, 0, 1, 1, 1, "", offOn },
         // アルペジエーター（あとから足した。古い .df8 では Off）
         { "arpOn",    "Arp On",       PD::Choice, 0, 1, 0, 1, "", offOn },
         { "arpMode",  "Arp Mode",     PD::Choice, 0, 5, 0, 1, "", { "Up", "Down", "Up/Down", "Played", "Random", "Chord" } },
@@ -83,7 +97,7 @@ const std::array<ParamDef, pid::NUM>& paramDefs()
         { "arpLen",   "Arp Length",   PD::Lin, 1, 32, 16, 1, "len", {} },
         { "arpSwing", "Arp Swing",    PD::Lin, 0, 1, 0, 0, "pct", {} },
         { "arpLatch", "Arp Latch",    PD::Choice, 0, 1, 0, 1, "", offOn },
-        { "arpBpm",   "Arp Tempo",    PD::Lin, 40, 240, 120, 1, "bpm", {} },  // DAW のテンポが分からないとき（Standalone）
+        { "arpBpm",   "Tempo",        PD::Lin, 40, 240, 120, 1, "bpm", {} },  // DAW のテンポが分からないとき（Standalone）
     } };
     static const bool stepsMade = []
     {
@@ -292,6 +306,7 @@ void DF8Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
                 hostPpq = *ppq;
         }
     arpHostBpm.store (hostBpm, std::memory_order_relaxed);
+    engine.setTempo ((float) arpSettings.bpm);  // ディレイの Sync も同じテンポ（DAW か Tempo のつまみ）
 
     int pos = 0;
     auto renderTo = [&] (int t)

@@ -105,7 +105,7 @@ juce::Label* DF8Look::createSliderTextBox (juce::Slider& s)
 
 //==============================================================================
 DF8Editor::DF8Editor (DF8Processor& p)
-    : AudioProcessorEditor (&p), proc (p), miniScope (p.scopeTap, true), scopePage (p.scopeTap), arpPage (p),
+    : AudioProcessorEditor (&p), proc (p), miniScope (p.scopeTap, true), scopePage (p.scopeTap), arpPage (p), fxFlow (p),
       keyboard (p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard)
 {
     setLookAndFeel (&look);
@@ -132,8 +132,13 @@ DF8Editor::DF8Editor (DF8Processor& p)
         { "VOICE", { vm, ud, gl, vin, spr, pb }, {} },
         { "OUTPUT", { cho, drv, dt, dfb, dmx, vol }, {} },
         { "REVERB", { rvt, rvd, rvm }, {} },
+        // FX のページ（kMainSections から）
+        { "DELAY", { dmd, dsy, dt, dfb, dhc, dlc, dwo, dmx }, {}, true },
+        { "REVERB", { rvt, rvp, rvd, rvn, rvl, rvm }, {}, true },
+        { "DRIVE", { drv }, {}, true },
+        { "CHORUS", { cho }, {}, true },
     };
-    static const char* shortNames[pid::NUM] = {
+    static const char* shortNames[] = {
         "Wave", "Octave", "PW", "Level", "Sub",
         "Wave", "Octave", "Semi", "Fine", "PW", "Level", "Sync A>B",
         "Wave", "Octave", "Fine", "Level", "Ring", "Noise",
@@ -145,6 +150,25 @@ DF8Editor::DF8Editor (DF8Processor& p)
         "Mode", "Detune", "Glide", "Vintage", "Spread", "Bend",
         "Chorus", "Drive", "Delay", "Feedback", "Mix", "Type", "Decay", "Mix", "Volume" };
 
+    // FX のページでの名前（いつもの段では「Delay」「Chorus」などと出すもの）
+    auto fxName = [] (int idx) -> juce::String
+    {
+        switch (idx)
+        {
+            case dmd: case cho: return "Mode";
+            case dsy: return "Sync";
+            case dt:  return "Time";
+            case dhc: return "Hi Cut";
+            case dlc: case rvl: return "Lo Cut";
+            case dwo: return "Wow";
+            case dmx: case rvm: return "Mix";
+            case rvp: return "Pre-delay";
+            case rvn: return "Tone";
+            case drv: return "Amount";
+            default:  return {};
+        }
+    };
+
     const auto& defs = paramDefs();
     for (size_t si = 0; si < sections.size(); ++si)
         for (int idx : sections[si].params)
@@ -154,7 +178,10 @@ DF8Editor::DF8Editor (DF8Processor& p)
             c->section = (int) si;
             const auto& d = defs[(size_t) idx];
             c->choice = d.kind == ParamDef::Choice;
-            c->label = std::make_unique<juce::Label> ("", shortNames[idx]);
+            juce::String name = sections[si].fx ? fxName (idx) : juce::String();
+            if (name.isEmpty())
+                name = idx < (int) std::size (shortNames) ? juce::String (shortNames[idx]) : juce::String (d.name);
+            c->label = std::make_unique<juce::Label> ("", name);
             c->label->setJustificationType (juce::Justification::centred);
             c->label->setFont (juce::FontOptions (13.0f, juce::Font::bold));
             content.addAndMakeVisible (*c->label);
@@ -179,6 +206,7 @@ DF8Editor::DF8Editor (DF8Processor& p)
                 c->sAtt = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, d.id, *c->slider);
                 c->slider->setDoubleClickReturnValue (true, d.def);
             }
+            sections[si].ctrl.push_back (c.get());
             controls.push_back (std::move (c));
         }
 
@@ -208,6 +236,11 @@ DF8Editor::DF8Editor (DF8Processor& p)
     arpButton.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
     arpButton.setTooltip ("Edit the arpeggiator (the text turns red while it is on)");
     arpButton.onClick = [this] { setArpShown (arpButton.getToggleState()); };
+    fxButton.setClickingTogglesState (true);
+    fxButton.setColour (juce::TextButton::buttonOnColourId, col::ink);
+    fxButton.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
+    fxButton.setTooltip ("Edit the effects: signal flow, delay, reverb, drive and chorus");
+    fxButton.onClick = [this] { setFxShown (fxButton.getToggleState()); };
     openButton.setTooltip ("Open a voice file (.df8)");
     openButton.onClick = [this] { openVoiceFile(); };
     saveButton.setTooltip ("Save the voice to its file");
@@ -239,7 +272,7 @@ DF8Editor::DF8Editor (DF8Processor& p)
     miniScopeButton.setTooltip ("Always show the waveform and spectrum at the bottom");
     miniScopeButton.setToggleState (proc.miniScopeShown.load(), juce::dontSendNotification);
     miniScopeButton.onClick = [this] { setMiniScopeShown (! proc.miniScopeShown.load()); };
-    for (auto* b : { &libraryButton, &openButton, &saveButton, &saveAsButton, &initButton, &undoButton, &redoButton, &randomButton, &panicButton, &miniKeyboardButton, &miniScopeButton, &scopeButton, &arpButton })
+    for (auto* b : { &libraryButton, &openButton, &saveButton, &saveAsButton, &initButton, &undoButton, &redoButton, &randomButton, &panicButton, &miniKeyboardButton, &miniScopeButton, &scopeButton, &arpButton, &fxButton })
     {
         b->setWantsKeyboardFocus (false);
         content.addAndMakeVisible (*b);
@@ -247,6 +280,7 @@ DF8Editor::DF8Editor (DF8Processor& p)
     content.addChildComponent (miniScope);
     content.addChildComponent (scopePage);
     content.addChildComponent (arpPage);
+    content.addChildComponent (fxFlow);
     scopePage.setView3D (proc.scope3D.load());
     scopePage.onViewChanged = [this] (bool on) { proc.scope3D = on; };
     miniScope.setVisible (proc.miniScopeShown.load());
@@ -350,6 +384,9 @@ DF8Editor::DF8Editor (DF8Processor& p)
         setScopeShown (true);
     if (proc.arpShown.load())
         setArpShown (true);
+    if (proc.fxShown.load())
+        setFxShown (true);
+    updateEffectDimming();
     updateVoiceLabel();
     startTimerHz (20);
 }
@@ -452,6 +489,8 @@ void DF8Editor::timerCallback()
         arpButton.setColour (juce::TextButton::buttonOnColourId, arpOn ? col::red : col::ink);
     }
 
+    updateEffectDimming();
+
     // 音色名と「*」（読み込み・保存・編集・元に戻す、DAW のプログラムの切り替えで変わる）
     if (proc.getVoiceVersion() != shownVoiceVersion || proc.isVoiceModified() != shownVoiceModified)
         updateVoiceLabel();
@@ -502,12 +541,19 @@ void DF8Editor::updateVoiceLabel()
 
 //==============================================================================
 // 音色ファイル（AD-6 と同じ流れ）
+// ページはどれか 1 つ
+void DF8Editor::closePagesExcept (juce::Component* keep)
+{
+    if (keep != &library && library.isVisible()) setLibraryShown (false);
+    if (keep != &scopePage && scopePage.isVisible()) setScopeShown (false);
+    if (keep != &arpPage && arpPage.isVisible()) setArpShown (false);
+    if (keep != &fxFlow && fxFlow.isVisible()) setFxShown (false);
+}
+
 void DF8Editor::setLibraryShown (bool shown)
 {
-    if (shown && scopePage.isVisible())
-        setScopeShown (false);  // ページはどれか 1 つ
-    if (shown && arpPage.isVisible())
-        setArpShown (false);
+    if (shown)
+        closePagesExcept (&library);
     proc.libraryShown = shown;
     libraryButton.setToggleState (shown, juce::dontSendNotification);
     if (! shown)
@@ -518,10 +564,8 @@ void DF8Editor::setLibraryShown (bool shown)
 
 void DF8Editor::setScopeShown (bool shown)
 {
-    if (shown && library.isVisible())
-        setLibraryShown (false);
-    if (shown && arpPage.isVisible())
-        setArpShown (false);
+    if (shown)
+        closePagesExcept (&scopePage);
     proc.scopeShown = shown;
     scopeButton.setToggleState (shown, juce::dontSendNotification);
     scopePage.setVisible (shown);
@@ -533,22 +577,55 @@ void DF8Editor::setScopeShown (bool shown)
 
 void DF8Editor::setArpShown (bool shown)
 {
-    if (shown && library.isVisible())
-        setLibraryShown (false);
-    if (shown && scopePage.isVisible())
-        setScopeShown (false);
+    if (shown)
+        closePagesExcept (&arpPage);
     proc.arpShown = shown;
     arpButton.setToggleState (shown, juce::dontSendNotification);
     arpPage.setVisible (shown);
     updatePageCover();
 }
 
-void DF8Editor::updatePageCover()
+void DF8Editor::setFxShown (bool shown)
 {
-    const int covered = scopePage.isVisible() ? (int) sections.size() : (library.isVisible() || arpPage.isVisible()) ? kLibrarySections : 0;
+    if (shown)
+        closePagesExcept (&fxFlow);
+    proc.fxShown = shown;
+    fxButton.setToggleState (shown, juce::dontSendNotification);
+    fxFlow.setVisible (shown);
+    updatePageCover();
+}
+
+// 切ったエフェクトのつまみは薄く（いつもの段と FX のページの両方）。Sync を選んでいる間は Time も
+void DF8Editor::updateEffectDimming()
+{
+    auto on = [this] (int index) { return proc.apvts.getRawParameterValue (paramDefs()[(size_t) index].id)->load() > 0.5f; };
+    const bool drive = on (pid::fxDrv), chorus = on (pid::fxCho), delay = on (pid::fxDly), reverb = on (pid::fxRev);
+    const bool synced = on (pid::dsy);
     for (auto& c : controls)
     {
-        const bool visible = c->section >= covered;
+        bool active = true;
+        switch (c->index)
+        {
+            case pid::drv: active = drive; break;
+            case pid::cho: active = chorus; break;
+            case pid::dt:  active = delay && ! synced; break;
+            case pid::dmd: case pid::dsy: case pid::dfb: case pid::dhc: case pid::dlc: case pid::dwo: case pid::dmx: active = delay; break;
+            case pid::rvt: case pid::rvp: case pid::rvd: case pid::rvn: case pid::rvl: case pid::rvm: active = reverb; break;
+            default: continue;
+        }
+        const float alpha = active ? 1.0f : 0.4f;
+        auto& comp = c->choice ? static_cast<juce::Component&> (*c->combo) : *c->slider;
+        comp.setAlpha (alpha);
+        c->label->setAlpha (alpha);
+    }
+}
+
+void DF8Editor::updatePageCover()
+{
+    const int covered = scopePage.isVisible() ? kMainSections : pageCoversTop() ? kLibrarySections : 0;
+    for (auto& c : controls)
+    {
+        const bool visible = sections[(size_t) c->section].fx ? fxFlow.isVisible() : c->section >= covered;
         (c->choice ? static_cast<juce::Component&> (*c->combo) : *c->slider).setVisible (visible);
         c->label->setVisible (visible);
     }
@@ -758,8 +835,9 @@ void DF8Editor::paintContent (juce::Graphics& g)
 
     for (size_t si = 0; si < sections.size(); ++si)
     {
-        if (((library.isVisible() || arpPage.isVisible()) && si < (size_t) kLibrarySections) || scopePage.isVisible())
-            continue;  // ページで覆う
+        if (sections[si].fx ? ! fxFlow.isVisible()
+                            : (pageCoversTop() && si < (size_t) kLibrarySections) || scopePage.isVisible())
+            continue;  // ページで覆う / FX のページの段は、開いているときだけ
         const auto& s = sections[si];
         const auto b = s.bounds.toFloat();
         g.setColour (col::mod);
@@ -799,6 +877,43 @@ void DF8Editor::resized()
     layoutContent();
 }
 
+void DF8Editor::layoutRows (const std::vector<std::vector<int>>& rows, int y)
+{
+    const int avail = W - 2 * M;
+    // メニューはノブより幅を取る（「Ladder 24」などが切れないように）
+    auto weight = [] (int idx) { return paramDefs()[(size_t) idx].kind == ParamDef::Choice ? kChoiceWeight : 1.0f; };
+    for (const auto& row : rows)
+    {
+        float units = 0.0f;
+        for (int si : row)
+            for (int idx : sections[(size_t) si].params) units += weight (idx);
+        const int ns = (int) row.size();
+        const float cw = (float) (avail - GAP * (ns - 1) - 16 * ns) / units;
+        float x = (float) M;
+        for (int si : row)
+        {
+            auto& sec = sections[(size_t) si];
+            float sw = 16.0f;
+            for (int idx : sec.params) sw += weight (idx) * cw;
+            const int swi = (int) std::round (sw);
+            sec.bounds = { (int) std::round (x), y, swi, ROW };
+            float cx = x + 8.0f;
+            for (auto* cp : sec.ctrl)
+            {
+                auto& c = *cp;
+                const float wf = weight (c.index) * cw;
+                const int ix = (int) std::round (cx), w = (int) std::round (cx + wf) - ix, cy = y + 22;
+                if (c.choice) c.combo->setBounds (ix + 3, cy + 18, w - 6, 26);
+                else c.slider->setBounds (ix, cy, w, 70);
+                c.label->setBounds (ix - 4, cy + 70, w + 8, 16);
+                cx += wf;
+            }
+            x += (float) swi + GAP;
+        }
+        y += ROW + GAP;
+    }
+}
+
 void DF8Editor::layoutContent()
 {
     // header: 上の段 = 音色名・Library・Undo / Redo、下の段 = 音色ファイルの操作・Random・Panic・拡大率・発音中のボイス
@@ -808,8 +923,9 @@ void DF8Editor::layoutContent()
     libraryButton.setBounds (606, y1 + 1, 76, 28);
     scopeButton.setBounds (686, y1 + 1, 62, 28);
     arpButton.setBounds (752, y1 + 1, 54, 28);
-    undoButton.setBounds (812, y1 + 1, 56, 28);
-    redoButton.setBounds (872, y1 + 1, 56, 28);
+    fxButton.setBounds (810, y1 + 1, 46, 28);
+    undoButton.setBounds (864, y1 + 1, 56, 28);
+    redoButton.setBounds (924, y1 + 1, 56, 28);
     // 右端: 画面下の帯の出し入れ（AD-6・BZ-16 と同じく右上に）
     miniScopeButton.setBounds (W - M - 96, y1 + 1, 96, 28);
     miniKeyboardButton.setBounds (W - M - 96 - 6 - 112, y1 + 1, 112, 28);
@@ -831,49 +947,20 @@ void DF8Editor::layoutContent()
     pageArea = { M, M + HEAD + GAP, W - 2 * M, 3 * ROW + 2 * GAP };
     library.setBounds (pageArea);
     arpPage.setBounds (pageArea);
+    // FX のページ: 上の段にエフェクトのつながり、その下に DELAY の段と、REVERB・DRIVE・CHORUS の段
+    fxFlow.setBounds (pageArea.withHeight (ROW));
     // Scope のページ: つまみの 4 段と、Mini Scope を出しているならその帯まで
     scopeArea = { M, M + HEAD + GAP, W - 2 * M, 4 * ROW + 3 * GAP + (proc.miniScopeShown.load() ? kMiniScopeH : 0) };
     scopePage.setBounds (scopeArea.reduced (10, 6));
     saveDialog.setBounds (content.getLocalBounds());
     confirmDialog.setBounds (content.getLocalBounds());
 
-    // rows of sections
-    const std::vector<std::vector<int>> rows { { 0, 1, 2 }, { 3, 4, 5 }, { 6, 7 }, { 8, 9, 10 } };
+    // rows of sections（いつもの 4 段）と、FX のページの 2 段（つながりの図の下）
     const int avail = W - 2 * M;
     int y = M + HEAD + GAP;
-    size_t ci = 0;
-    for (size_t r = 0; r < rows.size(); ++r)
-    {
-        // メニューはノブより幅を取る（「Ladder 24」などが切れないように）
-        auto weight = [] (int idx) { return paramDefs()[(size_t) idx].kind == ParamDef::Choice ? kChoiceWeight : 1.0f; };
-        float units = 0.0f;
-        for (int si : rows[r])
-            for (int idx : sections[(size_t) si].params) units += weight (idx);
-        const int ns = (int) rows[r].size();
-        const float cw = (float) (avail - GAP * (ns - 1) - 16 * ns) / units;
-        float x = (float) M;
-        for (int si : rows[r])
-        {
-            auto& sec = sections[(size_t) si];
-            float sw = 16.0f;
-            for (int idx : sec.params) sw += weight (idx) * cw;
-            const int swi = (int) std::round (sw);
-            sec.bounds = { (int) std::round (x), y, swi, ROW };
-            float cx = x + 8.0f;
-            for (size_t k = 0; k < sec.params.size(); ++k, ++ci)
-            {
-                auto& c = *controls[ci];
-                const float wf = weight (c.index) * cw;
-                const int ix = (int) std::round (cx), w = (int) std::round (cx + wf) - ix, cy = y + 22;
-                if (c.choice) c.combo->setBounds (ix + 3, cy + 18, w - 6, 26);
-                else c.slider->setBounds (ix, cy, w, 70);
-                c.label->setBounds (ix - 4, cy + 70, w + 8, 16);
-                cx += wf;
-            }
-            x += (float) swi + GAP;
-        }
-        y += ROW + GAP;
-    }
+    layoutRows ({ { 0, 1, 2 }, { 3, 4, 5 }, { 6, 7 }, { 8, 9, 10 } }, y);
+    layoutRows ({ { kMainSections }, { kMainSections + 1, kMainSections + 2, kMainSections + 3 } }, y + ROW + GAP);
+    y += 4 * (ROW + GAP);
 
     // 下: Mini Scope の帯（波形とスペクトル）と鍵盤の帯（どちらも窓の幅いっぱい）
     if (proc.miniScopeShown.load())

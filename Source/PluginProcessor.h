@@ -86,6 +86,7 @@ public:
     std::atomic<bool> miniKeyboardShown { true };
     bool defaultMiniKeyboardShown() const { return wrapperType != wrapperType_VST3; }  // DAW では最初は隠す（BZ-16 と同じ）
     std::atomic<bool> miniScopeShown { true };
+    std::atomic<bool> fxShown { false };     // FX のページを開いているか（同じく）
     std::atomic<bool> arpShown { false };    // Arp のページを開いているか（画面を作り直しても戻す。保存はしない）
     std::atomic<bool> scopeShown { false };  // Scope のページを開いているか（画面を作り直しても戻す。保存はしない）
     std::atomic<bool> scope3D { false };     // Scope のページを 3D で見るか。プロジェクトに保存する  // 画面下の波形とスペクトル（Mini Scope）を出すか。プロジェクトに保存する

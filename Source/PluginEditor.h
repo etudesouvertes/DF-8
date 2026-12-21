@@ -5,6 +5,7 @@
 #include "VoiceConfirmDialog.h"
 #include "ScopeView.h"
 #include "ArpView.h"
+#include "FxView.h"
 
 class DF8Look : public juce::LookAndFeel_V4
 {
@@ -53,6 +54,10 @@ public:
     void setArpShown (bool shown);
     bool isArpShown() const { return arpPage.isVisible(); }
     ArpView& getArpPage() { return arpPage; }  // 確認用ツール向け
+    // FX のページ。上の 3 段の場所に、エフェクトのつながりと、DELAY・REVERB・DRIVE・CHORUS の全部のつまみを開く
+    void setFxShown (bool shown);
+    bool isFxShown() const { return fxFlow.isVisible(); }
+    FxFlow& getFxFlow() { return fxFlow; }  // 確認用ツール向け
     void saveVoice();     // 上書き保存。ファイルがない・Factory の音色なら Save As
     void saveVoiceAs();
     void openVoiceFile(); // ファイルを選ぶ画面
@@ -93,9 +98,21 @@ private:
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> sAtt;
         std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> cAtt;
     };
-    struct Section { juce::String title; std::vector<int> params; juce::Rectangle<int> bounds; };
-    static constexpr int kLibrarySections = 8;  // Library・Arp のページでは、上の 3 段（VOICE の段より前）を覆う。Scope のページは全部の段
+    struct Section
+    {
+        juce::String title;
+        std::vector<int> params;
+        juce::Rectangle<int> bounds;
+        bool fx = false;               // FX のページの段（ページを開いたときだけ出す）
+        std::vector<Control*> ctrl {};  // この段のつまみ（params と同じ順）
+    };
+    static constexpr int kMainSections = 11;    // sections の頭から 11 段がいつもの 4 段。その後ろが FX のページの段
+    static constexpr int kLibrarySections = 8;  // Library・Arp・FX のページでは、上の 3 段（VOICE の段より前）を覆う。Scope のページは全部の段
     void updatePageCover();  // ページで覆う段のつまみを隠す・戻す
+    void layoutRows (const std::vector<std::vector<int>>& rows, int y);  // 段を横に並べ、つまみを置く
+    void updateEffectDimming();  // 切ったエフェクトのつまみ、Sync 中の Time を薄く
+    void closePagesExcept (juce::Component* keep);
+    bool pageCoversTop() const { return library.isVisible() || arpPage.isVisible() || fxFlow.isVisible(); }
 
     void timerCallback() override;
     void setStatus (const juce::String& text);
@@ -118,11 +135,12 @@ private:
     std::vector<std::unique_ptr<Control>> controls;
     juce::Label voiceNameLabel;
     juce::TextButton libraryButton { "Library" }, openButton { "Open" }, saveButton { "Save" }, saveAsButton { "Save As" },
-        initButton { "Init" }, undoButton { "Undo" }, redoButton { "Redo" }, scopeButton { "Scope" }, arpButton { "Arp" },
+        initButton { "Init" }, undoButton { "Undo" }, redoButton { "Redo" }, scopeButton { "Scope" }, arpButton { "Arp" }, fxButton { "FX" },
         randomButton { "Random" }, panicButton { "Panic" }, miniKeyboardButton { "Mini Keyboard" }, miniScopeButton { "Mini Scope" };
     ScopeView miniScope;
     ScopeView scopePage;
     ArpView arpPage;
+    FxFlow fxFlow;
     bool shownArpOn = false;
     juce::Rectangle<int> pageArea, scopeArea;  // Library・Scope のページの場所
     juce::MidiKeyboardComponent keyboard;

@@ -168,7 +168,8 @@ static bool arpTests()
 static const float defs[pid::NUM] = {
     0,2,.5f,.8f,0, 0,2,0,7,.5f,.6f,0, 0,1,-5,0,0,0,
     0,0,1400,.2f,.3f,.4f,.5f,.3f,0,20, .003f,.45f,.3f,.4f, .003f,.5f,.8f,.35f,.5f,
-    0,0,0,0,0, 0,0,5,0,0,0,0,0, 0,.3f,0,.35f,.5f,2, 0,.1f,.35f,.35f,0, 1,2,0, .7f };
+    0,0,0,0,0, 0,0,5,0,0,0,0,0, 0,.3f,0,.35f,.5f,2, 0,.1f,.35f,.35f,0, 1,2,0, .7f,
+    0,0,3291,20,0, 0,0,20, 1,1,1,1 };  // ディレイ・リバーブの追加分とエフェクトのオン / オフ
 
 struct Case { const char* name; std::initializer_list<std::pair<int, float>> v; };
 
@@ -191,6 +192,12 @@ int main()
         { "spring reverb", { {rvt,0},{rvd,4},{rvm,1} } },
         { "plate reverb", { {rvt,1},{rvd,10},{rvm,1} } },
         { "hall reverb", { {rvt,2},{rvd,10},{rvm,1},{dmx,1},{dfb,.95f} } },
+        { "delay stereo sync wow", { {dmd,1},{dsy,8},{dfb,.95f},{dmx,1},{dwo,1},{dhc,12000},{dlc,400} } },
+        { "delay mono 1/4D", { {dmd,2},{dsy,10},{dfb,.95f},{dmx,1},{dhc,500},{dlc,2000} } },
+        { "hall pre-delay tone locut", { {rvt,2},{rvd,10},{rvm,1},{rvp,.25f},{rvn,1},{rvl,1000} } },
+        { "spring pre-delay dark", { {rvt,0},{rvd,10},{rvm,1},{rvp,.1f},{rvn,-1} } },
+        { "plate pre-delay bright", { {rvt,1},{rvd,10},{rvm,1},{rvp,.05f},{rvn,1},{dmx,1},{dfb,.95f} } },
+        { "all effects off", { {fxDrv,0},{fxCho,0},{fxDly,0},{fxRev,0},{drv,1},{cho,3},{dmx,1},{rvm,1} } },
     };
     const double sr = 48000;
     const int len = 48000 * 2, blk = 256;

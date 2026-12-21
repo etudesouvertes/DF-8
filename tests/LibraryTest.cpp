@@ -568,6 +568,34 @@ void editorTest (const juce::File& root)
         p.arpStepShown = -1;
         for (size_t i = 0; i < before.size(); ++i) p.getParameters()[(int) i]->setValueNotifyingHost (before[i]);
     }
+    // FX のページ: Arp と同じ場所に開き、ページはどれか 1 つ。つながりの箱で段を切る / 入れる
+    ed.setFxShown (true);
+    check ("FX page opens and closes the Arp page", ed.isFxShown() && ! ed.isArpShown() && p.fxShown.load() && ! p.arpShown.load());
+    {
+        std::vector<float> before;
+        for (auto* prm : p.getParameters()) before.push_back (prm->getValue());
+        setValue (p, "dsy", 7);    // 1/8D
+        setValue (p, "dmd", 1);    // Stereo
+        setValue (p, "dmx", 0.3f);
+        setValue (p, "dfb", 0.55f);
+        setValue (p, "dhc", 6000);
+        setValue (p, "dwo", 0.25f);
+        setValue (p, "rvt", 2);
+        setValue (p, "rvm", 0.25f);
+        setValue (p, "rvp", 0.04f);
+        setValue (p, "fxCho", 0);
+        auto& flow = ed.getFxFlow();
+        flow.refreshForTest();
+        ed.refreshForTool();
+        check ("FX flow shows the delay with its sync and marks chorus off",
+               flow.summary (2).contains ("Stereo") && flow.summary (2).contains ("1/8D") && ! flow.isOn (1) && flow.isOn (2),
+               flow.summary (2));
+        shot (ed, "fx");
+        for (size_t i = 0; i < before.size(); ++i) p.getParameters()[(int) i]->setValueNotifyingHost (before[i]);
+    }
+    ed.setLibraryShown (true);
+    check ("Opening Library closes the FX page", ! ed.isFxShown() && ! p.fxShown.load());
+    ed.setArpShown (true);
     ed.setLibraryShown (true);
     check ("Opening Library closes the Arp page", ! ed.isArpShown() && ! p.arpShown.load());
     check ("Opening Library closes the Scope page and brings the Mini Scope back",
@@ -771,7 +799,7 @@ void arpOffWithEditorTest()
     std::cout << "\n== Arpeggiator on / off from the screen ==\n";
     DF8Processor p;
     p.prepareToPlay (48000.0, 256);
-    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditorIfNeeded());
+    std::unique_ptr<juce::AudioProcessorEditor> editor { p.createEditorAndMakeActive() };
     auto& ed = dynamic_cast<DF8Editor&> (*editor);
     ed.setArpShown (true);
     juce::AudioBuffer<float> buf (2, 256);

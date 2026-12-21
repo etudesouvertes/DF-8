@@ -10,7 +10,11 @@
 - LFO：音程・フィルター・パルス幅・音量（トレモロ）へ。ディレイで、押してからゆっくり効かせられる（ボイスごと）
 - Vintage：ボイスごとに部品の個体差を持たせ、ピッチとカットオフをゆっくり揺らす
 - ボイス：Poly / Unison（8ボイス重ね、デチューン・ステレオ拡がり付き）/ Mono（レガート・グライド）
-- エフェクト：BBD風コーラス（I / II / I+II）とストリングマシン風の3相アンサンブル（Ensemble）、ピンポン・ディレイ、ドライブ、リバーブ（Spring：バネ 2 本のモデル、Plate / Hall：8 本のディレイのフィードバック網）
+- エフェクト：ドライブ → BBD風コーラス（I / II / I+II）とストリングマシン風の3相アンサンブル（Ensemble）→ ディレイ → リバーブ（Spring：バネ 2 本のモデル、Plate / Hall：8 本のディレイのフィードバック網）の順
+  - FX のページ：上の帯の「FX」で、Arp と同じ場所（つまみの上の 3 段）に開きます。上にエフェクトのつながりの図（箱のクリックで、その段を切る / 入れる。切った段は計算もしません）、その下に全部のつまみ
+  - ディレイ：Mode（Ping-Pong / Stereo / Mono）、Sync（1/32〜1/1、付点・3 連も。テンポは DAW か Arp のページの Tempo）、Hi Cut / Lo Cut（繰り返しを暗く・細く）、Wow（テープの揺れ）。Sync を選んでいる間は Time のつまみを薄く出します
+  - リバーブ：Pre-delay（響きが始まるまでの間。部屋ごとの間に足す）、Tone（響きの高い音の減り方）、Lo Cut
+  - 新しいつまみの初期値は前の固定の値なので、前からある音色は同じ音で鳴ります（ディレイの繰り返しの読み出しだけ、前より細かい位置で読むため、ごくわずかに違います）
 - 内部は2倍オーバーサンプリングで、47タップのFIRで間引き
 - アルペジエーター：上の帯の「Arp」で、Library と同じ場所（つまみの上の 3 段）にページを開きます。下の段（VOICE・OUTPUT・REVERB）と鍵盤はそのまま使えます。入れている間は「Arp」の字が赤くなります
   - 全体：On、Mode（Up / Down / Up/Down / Played（押した順）/ Random / Chord（押さえた音を全部））、Range（1〜4 オクターブ）、Rate（1/4・1/8・1/8T・1/16・1/16T・1/32）、Latch（離しても鳴らし続け、次に押した和音で入れ替え）、Length（1〜32 拍）、Swing（裏の拍を最大で半拍遅らせる）、Tempo
@@ -48,9 +52,9 @@ cmake --build build --config Release --target DF8_VST3 DF8_Standalone DF8EngineT
 インストールするときは、管理者の PowerShell で `scripts/install_vst3.ps1` を実行します（`VST3\Etudes ouvertes` に写します）。
 
 ## テスト
-`build/Release/DF8EngineTest.exe` は、どのフィルターモデルとボイスモードでも NaN やクリップが出ないことを確かめ、処理速度も測ります。アルペジエーターの音の順番・拍の時刻・長さ・休み・Tie・Latch・DAW の拍への合わせ方・Swing も確かめます（JUCE を使いません）。
+`build/Release/DF8EngineTest.exe` は、どのフィルターモデルとボイスモードでも NaN やクリップが出ないことを確かめ、処理速度も測ります。ディレイ（Mode・Sync・Hi Cut / Lo Cut・Wow）とリバーブ（Pre-delay・Tone・Lo Cut）、エフェクトを切ったときも確かめます。アルペジエーターの音の順番・拍の時刻・長さ・休み・Tie・Latch・DAW の拍への合わせ方・Swing も確かめます（JUCE を使いません）。
 
-`build/Release/DF8LibraryTest.exe` は、音色のライブラリーを確かめます（ファイル形式、保存と読み込み、「*」、元に戻す、DAW の状態、一覧・絞り込み・整理、同梱の音色の書き出し、画面の確認と保存の流れ、Scope・Arp のページ）。作業フォルダー（`DF8LibraryTest.exe out` のように渡す。省略すると一時フォルダー）だけを使い、本物の `Documents` と `settings.json` には書き込みません。画面の図（PNG）も作業フォルダーに書き出します。全部通れば終了コード 0 です。
+`build/Release/DF8LibraryTest.exe` は、音色のライブラリーを確かめます（ファイル形式、保存と読み込み、「*」、元に戻す、DAW の状態、一覧・絞り込み・整理、同梱の音色の書き出し、画面の確認と保存の流れ、Scope・Arp・FX のページ）。作業フォルダー（`DF8LibraryTest.exe out` のように渡す。省略すると一時フォルダー）だけを使い、本物の `Documents` と `settings.json` には書き込みません。画面の図（PNG）も作業フォルダーに書き出します。全部通れば終了コード 0 です。
 
 ## 紹介動画
 `python tools/make_promo.py <出力フォルダー>` で、系統ごとの音色めぐりと Scope ページ（2D から 3D への切り替え）の紹介動画（`DF-8_intro.mp4`、約 88 秒）を作ります。始めと終わりは AD-6・BZ-16 と同じ Études ouvertes のマークと製品名で、マークの青い点に合わせてサウンドロゴ（8 声を重ねた A4。音色は `tools/promo/Sound Logo.df8`）が鳴ります。台本どおりに本物の音源と画面で鳴らし（`DF8PromoRender`、BZ-16 の台本と同じ考え方）、ffmpeg で MP4 にまとめます。先に `DF8PromoRender` をビルドし、ffmpeg は `--ffmpeg`・環境変数 `FFMPEG`・imageio-ffmpeg・PATH の順に探します

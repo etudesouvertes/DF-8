@@ -51,6 +51,9 @@ inline bool isAddedLater (const juce::String& paramId)
         "rvt", "rvd", "rvm",    // リバーブ
         "ldl", "la",            // LFO のディレイ、LFO → 音量（トレモロ）
         "hpf",                  // ハイパスフィルター
+        "dmd", "dsy", "dhc", "dlc", "dwo",       // ディレイの Mode・Sync・Hi Cut・Lo Cut・Wow
+        "rvp", "rvn", "rvl",                     // リバーブの Pre-delay・Tone・Lo Cut
+        "fxDrv", "fxCho", "fxDly", "fxRev",      // エフェクトの段ごとのオン / オフ
     };
     return later.contains (paramId)
         || paramId.startsWith ("arp");  // アルペジエーター

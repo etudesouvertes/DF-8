@@ -6,7 +6,8 @@
 //  - 12 dB high-pass (no resonance) before the main filter, fixed cutoff
 //  - Prophet-style Poly Mod (filter env + osc B -> freq A / PW A / cutoff, audio rate)
 //  - "Vintage": per-voice component tolerance and slow random pitch/cutoff drift
-//  - BBD-style chorus (I / II / I+II) or 3-phase string ensemble, ping-pong delay, drive, reverb (spring / plate / hall)
+//  - BBD-style chorus (I / II / I+II) or 3-phase string ensemble, drive, reverb (spring / plate / hall, pre-delay, tone, low cut)
+//  - Delay: ping-pong / stereo / mono, tempo sync, high / low cut in the feedback, tape wow. Each effect can be switched off
 #include "Params.h"
 #include <algorithm>
 #include <array>
@@ -41,7 +42,7 @@ public:
         for (auto& c : h) c /= sum;
 
         size_t dl = 1;
-        while (dl < (size_t) (sr * 1.6f) + 4) dl <<= 1;
+        while (dl < (size_t) (sr * (kMaxDelay + 0.1f)) + 4) dl <<= 1;
         dL.assign (dl, 0.0f);
         dR.assign (dl, 0.0f);
         dMask = (int) dl - 1;
@@ -62,12 +63,14 @@ public:
         std::fill (std::begin (susp), std::end (susp), false);
         for (int i = 0; i < N; ++i) initVoice (v[(size_t) i], i);
         dc[0] = dc[1] = dc[2] = dc[3] = 0.0f;
-        c1 = c2 = f1 = f2 = 0.0f;
+        c1 = c2 = f1 = f2 = h1L = h1R = wph1 = wph2 = 0.0f;
+        dOn = true;
         rv.clear();
         rvOn = false;
     }
 
     void setBend (float b) { bend = b; }
+    void setTempo (float bpm) { tempo = bpm > 1.0f ? bpm : 120.0f; }  // ディレイの Sync に使う（DAW か Tempo のつまみ）
     void setModWheel (float m) { mw = m; }
 
     void setSustain (bool on)
@@ -175,9 +178,9 @@ public:
             float y = L - dc[0] + 0.9975f * dc[1]; dc[0] = L; dc[1] = y; L = y;
             y = R - dc[2] + 0.9975f * dc[3]; dc[2] = R; dc[3] = y; R = y;
 
-            if (p[pid::drv] > 0.001f) { L = th (L * dd) * dn2; R = th (R * dd) * dn2; }
+            if (p[pid::fxDrv] > 0.5f && p[pid::drv] > 0.001f) { L = th (L * dd) * dn2; R = th (R * dd) * dn2; }
 
-            const int ch = (int) p[pid::cho];
+            const int ch = p[pid::fxCho] > 0.5f ? (int) p[pid::cho] : 0;
             if (ch == 4)
             {
                 // string ensemble: three taps, each swept by a slow and a fast LFO, 120 degrees apart
@@ -209,20 +212,58 @@ public:
                 L = (L + c1) * 0.75f; R = (R + c2) * 0.75f;
             }
 
-            dts += (p[pid::dt] * sr - dts) * 0.0004f;
-            const float rl = rd (dL.data(), dw, dts, dMask), rr = rd (dR.data(), dw, dts, dMask);
-            f1 += (rr - f1) * 0.35f; f2 += (rl - f2) * 0.35f;
-            dL[(size_t) dw] = th ((L + R) * 0.5f + f1 * p[pid::dfb]);
-            dR[(size_t) dw] = f2 * p[pid::dfb];
-            dw = (dw + 1) & dMask;
-            L += rl * p[pid::dmx]; R += rr * p[pid::dmx];
+            // Delay. Off skips it; turning it back on starts from silence (like the reverb)
+            if (p[pid::fxDly] > 0.5f)
+            {
+                if (! dOn) { std::fill (dL.begin(), dL.end(), 0.0f); std::fill (dR.begin(), dR.end(), 0.0f); f1 = f2 = h1L = h1R = 0.0f; dOn = true; }
+                dts += (delayTarget - dts) * 0.0004f;
+                float d = dts;
+                if (wowDepth > 0.0f)
+                {
+                    // tape wow (0.6 Hz) and flutter (5.3 Hz)
+                    wph1 += 0.6f / sr; if (wph1 >= 1.0f) wph1 -= 1.0f;
+                    wph2 += 5.3f / sr; if (wph2 >= 1.0f) wph2 -= 1.0f;
+                    d += wowDepth * (0.0025f * std::sin (2.0f * pi * wph1) + 0.0003f * std::sin (2.0f * pi * wph2)) * sr;
+                }
+                const float rl = rdLong (dL.data(), dw, d, dMask), rr = rdLong (dR.data(), dw, d, dMask);
+                const float fb = p[pid::dfb];
+                const int mode = (int) p[pid::dmd];
+                // feedback filters: Hi Cut (one-pole low-pass; the default is the old fixed 0.35 at 48 kHz) and Lo Cut
+                auto loCut = [this] (float x, float& z) { if (! dLoCutOn) return x; z += (x - z) * dLoCut; return x - z; };
+                if (mode == 0)
+                {
+                    // ping-pong: the left line takes the input, each side feeds the other
+                    f1 += (rr - f1) * dHiCut; f2 += (rl - f2) * dHiCut;
+                    dL[(size_t) dw] = th ((L + R) * 0.5f + loCut (f1, h1L) * fb);
+                    dR[(size_t) dw] = loCut (f2, h1R) * fb;
+                    L += rl * p[pid::dmx]; R += rr * p[pid::dmx];
+                }
+                else if (mode == 1)
+                {
+                    // stereo: each side repeats itself
+                    f1 += (rl - f1) * dHiCut; f2 += (rr - f2) * dHiCut;
+                    dL[(size_t) dw] = th (L + loCut (f1, h1L) * fb);
+                    dR[(size_t) dw] = th (R + loCut (f2, h1R) * fb);
+                    L += rl * p[pid::dmx]; R += rr * p[pid::dmx];
+                }
+                else
+                {
+                    // mono: one line, in the middle
+                    f1 += (rl - f1) * dHiCut;
+                    dL[(size_t) dw] = th ((L + R) * 0.5f + loCut (f1, h1L) * fb);
+                    L += rl * p[pid::dmx]; R += rl * p[pid::dmx];
+                }
+                dw = (dw + 1) & dMask;
+            }
+            else
+                dOn = false;
 
-            // Mix 0 skips the reverb (and its CPU); turning it back on starts from silence
-            if (p[pid::rvm] > 0.0005f)
+            // Mix 0 or Off skips the reverb (and its CPU); turning it back on starts from silence
+            if (p[pid::fxRev] > 0.5f && p[pid::rvm] > 0.0005f)
             {
                 if (! rvOn) { rv.clear(); rvOn = true; }
                 float wl, wr;
-                rv.process (L, R, (int) p[pid::rvt], p[pid::rvd], wl, wr);
+                rv.process (L, R, (int) p[pid::rvt], p[pid::rvd], p[pid::rvp], p[pid::rvn], p[pid::rvl], wl, wr);
                 L += wl * p[pid::rvm]; R += wr * p[pid::rvm];
             }
             else
@@ -244,23 +285,27 @@ private:
     {
         static constexpr int NL = 8, ND = 4, NS = 12, K = 2;
         float sr = 48000.0f;
-        std::vector<float> lines, diff, pre, spr;
+        std::vector<float> lines, diff, pre, spr;  // pre: left then right
         int lsz = 0, dsz = 0, psz = 0, ssz = 0, w = 0;
         float lp[NL] {}, sLp[2] {}, sHp[2] {}, sHx[2] {};
         float ax[2][NS][K] {}, ay[2][NS][K] {};
         float mph = 0.0f;
         float gain[NL] {}, sGain[2] {}, lastDecay = -1.0f;
         int lastType = -1;
+        float lastTone = 1.0e9f, lastLoCut = -1.0f, cdPlate = 0, cdHall = 0, cdSpring = 0, cLo = 0;
+        float loL = 0, loR = 0;
 
         static int pow2 (float n) { int s = 1; while (s < (int) n + 4) s <<= 1; return s; }
 
         void prepare (float rate)
         {
             sr = rate;
-            lsz = pow2 (sr * 0.105f);  dsz = pow2 (sr * 0.02f);  psz = pow2 (sr * 0.025f);  ssz = pow2 (sr * 0.05f);
+            lsz = pow2 (sr * 0.105f);  dsz = pow2 (sr * 0.02f);  psz = pow2 (sr * 0.275f);  ssz = pow2 (sr * 0.05f);
             lines.assign ((size_t) (lsz * NL), 0.0f);
             diff.assign ((size_t) (dsz * ND * 2), 0.0f);
-            pre.assign ((size_t) psz, 0.0f);
+            pre.assign ((size_t) (psz * 2), 0.0f);
+            lastTone = 1.0e9f;
+            lastLoCut = -1.0f;
             spr.assign ((size_t) (ssz * 2), 0.0f);
             clear();
         }
@@ -273,6 +318,7 @@ private:
             std::fill (spr.begin(), spr.end(), 0.0f);
             std::fill (std::begin (lp), std::end (lp), 0.0f);
             for (int c = 0; c < 2; ++c) { sLp[c] = sHp[c] = sHx[c] = 0.0f; }
+            loL = loR = 0.0f;
             for (auto& a : ax) for (auto& b : a) for (auto& x : b) x = 0.0f;
             for (auto& a : ay) for (auto& b : a) for (auto& x : b) x = 0.0f;
         }
@@ -296,7 +342,9 @@ private:
             return z - g * u;
         }
 
-        void process (float inL, float inR, int type, float decay, float& outL, float& outR)
+        // preDelay: seconds added to the room's own (Hall has 18 ms). tone: -1..1 moves the damping ±2 octaves.
+        // loCut: Hz, high-pass on the input (20 = off). At 0 / 0 / 20 this is exactly the reverb from before
+        void process (float inL, float inR, int type, float decay, float preDelay, float tone, float loCut, float& outL, float& outR)
         {
             static constexpr float plateMs[NL] { 9.3f, 11.9f, 14.7f, 17.3f, 20.9f, 23.7f, 27.1f, 31.3f };
             static constexpr float hallMs[NL]  { 37.1f, 43.7f, 51.3f, 59.9f, 67.1f, 73.7f, 83.9f, 97.3f };
@@ -312,10 +360,36 @@ private:
                 for (int c = 0; c < 2; ++c) sGain[c] = std::pow (10.0f, -3.0f * (loopMs[c] * 0.001f) / (decay * 1.6f));  // the loop filters take the rest
                 lastDecay = decay; lastType = type;
             }
+            if (tone != lastTone)
+            {
+                const float k = std::pow (2.0f, 2.0f * tone), top = 0.45f * sr;
+                cdPlate = 1.0f - std::exp (-twoPi * std::min (8500.0f * k, top) / sr);
+                cdHall = 1.0f - std::exp (-twoPi * std::min (4800.0f * k, top) / sr);
+                cdSpring = 1.0f - std::exp (-twoPi * std::min (4200.0f * k, top) / sr);
+                lastTone = tone;
+            }
+            if (loCut != lastLoCut)
+            {
+                cLo = 1.0f - std::exp (-twoPi * loCut / sr);
+                lastLoCut = loCut;
+            }
+            if (loCut > 20.5f)
+            {
+                loL += (inL - loL) * cLo; inL -= loL;
+                loR += (inR - loR) * cLo; inR -= loR;
+            }
+            // pre-delay (both sides)
+            const float extra = preDelay * sr;
+            pre[(size_t) (w & (psz - 1))] = inL;
+            pre[(size_t) (psz + (w & (psz - 1)))] = inR;
+            auto delayed = [&] (float d, float& l, float& r) { l = at (pre, 0, psz, d); r = at (pre, psz, psz, d); };
+            if (extra > 0.5f && type != 2)
+                delayed (extra, inL, inR);
+
             if (type == 0)
             {
                 // two springs, left and right
-                const float cl = 1.0f - std::exp (-twoPi * 4200.0f / sr), ch = std::exp (-twoPi * 110.0f / sr);
+                const float cl = cdSpring, ch = std::exp (-twoPi * 110.0f / sr);
                 float o[2];
                 for (int c = 0; c < 2; ++c)
                 {
@@ -344,11 +418,11 @@ private:
             {
                 const bool hall = type == 2;
                 const float* lenMs = hall ? hallMs : plateMs;
-                // pre-delay
-                pre[(size_t) (w & (psz - 1))] = (inL + inR) * 0.5f;
-                float x = hall ? at (pre, 0, psz, 18.0f * ms) : (inL + inR) * 0.5f;
+                if (hall)
+                    delayed (18.0f * ms + extra, inL, inR);
+                float x = (inL + inR) * 0.5f;
                 for (int k = 0; k < ND; ++k) x = allpass (k, x, diffMs[hall ? 1 : 0][k] * ms, 0.7f);
-                const float cd = 1.0f - std::exp (-twoPi * (hall ? 4800.0f : 8500.0f) / sr);
+                const float cd = hall ? cdHall : cdPlate;
                 mph += 0.37f / sr; if (mph >= 1.0f) mph -= 1.0f;
                 const float mod = std::sin (twoPi * mph) * 0.25f * ms;
                 float y[NL], sum = 0.0f;
@@ -400,7 +474,10 @@ private:
     float cph = 0, c1 = 0, c2 = 0, eph1 = 0, eph2 = 0;
     std::vector<float> dL, dR;
     int dw = 0, dMask = 0;
-    float dts = 0, f1 = 0, f2 = 0;
+    float dts = 0, f1 = 0, f2 = 0, h1L = 0, h1R = 0, wph1 = 0, wph2 = 0;
+    static constexpr float kMaxDelay = 3.0f;  // 秒（Sync で長い拍を選んだとき）
+    float tempo = 120.0f, delayTarget = 0, dHiCut = 0.35f, dLoCut = 0, wowDepth = 0;
+    bool dLoCutOn = false, dOn = true;
     Reverb rv;
     bool rvOn = false;
     float dc[4] {};
@@ -441,6 +518,17 @@ private:
         return std::sin (2.0f * pi * ph);
     }
 
+    // Long delay line: the whole samples and the fraction apart, so the fraction stays exact however far the write
+    // position has run (pos = w - d in float loses it once w is large)
+    static float rdLong (const float* b, int w, float d, int mask)
+    {
+        const int di = (int) d;
+        const float f = d - (float) di;
+        const int i = w - di;
+        const float a = b[i & mask];
+        return a + (b[(i - 1) & mask] - a) * f;
+    }
+
     static float rd (const float* b, int w, float d, int mask)
     {
         const float pos = (float) w - d;
@@ -477,6 +565,19 @@ private:
     void control()
     {
         const float dt = 8.0f / sr;
+        // delay: time (Sync = beats at the tempo) and the feedback filters
+        {
+            static constexpr float beats[15] { 0, 0.125f, 1.0f / 6.0f, 0.25f, 0.375f, 1.0f / 3.0f, 0.5f, 0.75f,
+                                               2.0f / 3.0f, 1.0f, 1.5f, 4.0f / 3.0f, 2.0f, 3.0f, 4.0f };
+            const int sync = std::clamp ((int) p[pid::dsy], 0, 14);
+            const float seconds = sync > 0 ? beats[sync] * 60.0f / tempo : p[pid::dt];
+            delayTarget = std::clamp (seconds, 0.02f, kMaxDelay) * sr;
+            // 初期値（3291 Hz）は前の固定の係数 0.35 そのもの（どのサンプルレートでも前と同じ音に）
+            dHiCut = std::abs (p[pid::dhc] - 3291.0f) < 0.5f ? 0.35f : 1.0f - std::exp (-2.0f * pi * p[pid::dhc] / sr);
+            dLoCutOn = p[pid::dlc] > 20.5f;
+            dLoCut = 1.0f - std::exp (-2.0f * pi * p[pid::dlc] / sr);
+            wowDepth = p[pid::dwo];
+        }
         lph += p[pid::lr] * dt;
         bool wrapped = false;
         if (lph >= 1.0f) { lph -= 1.0f; wrapped = true; }
