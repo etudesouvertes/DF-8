@@ -5,7 +5,7 @@
 //  - Oberheim SEM-style TPT state-variable filter, LP-notch-HP morph or BP, saturating integrator
 //  - Prophet-style Poly Mod (filter env + osc B -> freq A / PW A / cutoff, audio rate)
 //  - "Vintage": per-voice component tolerance and slow random pitch/cutoff drift
-//  - BBD-style chorus (I / II / I+II), ping-pong delay, drive
+//  - BBD-style chorus (I / II / I+II), ping-pong delay, drive, reverb (spring / plate / hall)
 #include "Params.h"
 #include <algorithm>
 #include <array>
@@ -45,6 +45,7 @@ public:
         dR.assign (dl, 0.0f);
         dMask = (int) dl - 1;
         dts = 0.35f * sr;
+        rv.prepare (sr);
         held.reserve (128);
         reset();
     }
@@ -61,6 +62,8 @@ public:
         for (int i = 0; i < N; ++i) initVoice (v[(size_t) i], i);
         dc[0] = dc[1] = dc[2] = dc[3] = 0.0f;
         c1 = c2 = f1 = f2 = 0.0f;
+        rv.clear();
+        rvOn = false;
     }
 
     void setBend (float b) { bend = b; }
@@ -196,6 +199,17 @@ public:
             dw = (dw + 1) & dMask;
             L += rl * p[pid::dmx]; R += rr * p[pid::dmx];
 
+            // Mix 0 skips the reverb (and its CPU); turning it back on starts from silence
+            if (p[pid::rvm] > 0.0005f)
+            {
+                if (! rvOn) { rv.clear(); rvOn = true; }
+                float wl, wr;
+                rv.process (L, R, (int) p[pid::rvt], p[pid::rvd], wl, wr);
+                L += wl * p[pid::rvm]; R += wr * p[pid::rvm];
+            }
+            else
+                rvOn = false;
+
             const float vg = p[pid::vol] * p[pid::vol] * 1.4f;
             outL[s] = th (L * vg);
             outR[s] = th (R * vg);
@@ -205,6 +219,141 @@ public:
 private:
     static constexpr float pi = 3.14159265358979f;
     static constexpr int T = 47;
+
+    // Reverb, after the delay. Plate / Hall: 8-line feedback delay network with input diffusion and damping.
+    // Spring: two loops, each with a chain of stretched all-passes that smear each pass into a chirp.
+    struct Reverb
+    {
+        static constexpr int NL = 8, ND = 4, NS = 12, K = 2;
+        float sr = 48000.0f;
+        std::vector<float> lines, diff, pre, spr;
+        int lsz = 0, dsz = 0, psz = 0, ssz = 0, w = 0;
+        float lp[NL] {}, sLp[2] {}, sHp[2] {}, sHx[2] {};
+        float ax[2][NS][K] {}, ay[2][NS][K] {};
+        float mph = 0.0f;
+        float gain[NL] {}, sGain[2] {}, lastDecay = -1.0f;
+        int lastType = -1;
+
+        static int pow2 (float n) { int s = 1; while (s < (int) n + 4) s <<= 1; return s; }
+
+        void prepare (float rate)
+        {
+            sr = rate;
+            lsz = pow2 (sr * 0.105f);  dsz = pow2 (sr * 0.02f);  psz = pow2 (sr * 0.025f);  ssz = pow2 (sr * 0.05f);
+            lines.assign ((size_t) (lsz * NL), 0.0f);
+            diff.assign ((size_t) (dsz * ND * 2), 0.0f);
+            pre.assign ((size_t) psz, 0.0f);
+            spr.assign ((size_t) (ssz * 2), 0.0f);
+            clear();
+        }
+
+        void clear()
+        {
+            std::fill (lines.begin(), lines.end(), 0.0f);
+            std::fill (diff.begin(), diff.end(), 0.0f);
+            std::fill (pre.begin(), pre.end(), 0.0f);
+            std::fill (spr.begin(), spr.end(), 0.0f);
+            std::fill (std::begin (lp), std::end (lp), 0.0f);
+            for (int c = 0; c < 2; ++c) { sLp[c] = sHp[c] = sHx[c] = 0.0f; }
+            for (auto& a : ax) for (auto& b : a) for (auto& x : b) x = 0.0f;
+            for (auto& a : ay) for (auto& b : a) for (auto& x : b) x = 0.0f;
+        }
+
+        float at (const std::vector<float>& b, int base, int size, float d) const
+        {
+            const float pos = (float) w - d;
+            const float fl = std::floor (pos);
+            const int i = (int) fl;
+            const float fr = pos - fl;
+            const float a = b[(size_t) (base + (i & (size - 1)))];
+            return a + (b[(size_t) (base + ((i + 1) & (size - 1)))] - a) * fr;
+        }
+
+        // Schroeder all-pass on diffuser k (of 2 * ND)
+        float allpass (int k, float x, float d, float g)
+        {
+            const float z = at (diff, k * dsz, dsz, d);
+            const float u = x + g * z;
+            diff[(size_t) (k * dsz + (w & (dsz - 1)))] = u;
+            return z - g * u;
+        }
+
+        void process (float inL, float inR, int type, float decay, float& outL, float& outR)
+        {
+            static constexpr float plateMs[NL] { 9.3f, 11.9f, 14.7f, 17.3f, 20.9f, 23.7f, 27.1f, 31.3f };
+            static constexpr float hallMs[NL]  { 37.1f, 43.7f, 51.3f, 59.9f, 67.1f, 73.7f, 83.9f, 97.3f };
+            static constexpr float diffMs[2][ND] { { 1.7f, 2.9f, 4.3f, 6.1f }, { 6.1f, 8.9f, 12.7f, 17.3f } };
+            static constexpr float loopMs[2] { 33.3f, 41.9f };
+            constexpr float twoPi = 6.2831853f;
+            const float ms = sr * 0.001f;
+            if (decay != lastDecay || type != lastType)
+            {
+                // feedback gain for each line so the tail falls 60 dB in "decay" seconds
+                const float* lenMs = type == 2 ? hallMs : plateMs;
+                for (int i = 0; i < NL; ++i) gain[i] = std::pow (10.0f, -3.0f * (lenMs[i] * 0.001f) / decay);
+                for (int c = 0; c < 2; ++c) sGain[c] = std::pow (10.0f, -3.0f * (loopMs[c] * 0.001f) / (decay * 1.6f));  // the loop filters take the rest
+                lastDecay = decay; lastType = type;
+            }
+            if (type == 0)
+            {
+                // two springs, left and right
+                const float cl = 1.0f - std::exp (-twoPi * 4200.0f / sr), ch = std::exp (-twoPi * 110.0f / sr);
+                float o[2];
+                for (int c = 0; c < 2; ++c)
+                {
+                    const float len = loopMs[c] * ms;
+                    float y = at (spr, c * ssz, ssz, len);
+                    o[c] = y;
+                    sLp[c] += (y - sLp[c]) * cl;                    // damping
+                    const float hp = ch * (sHp[c] + sLp[c] - sHx[c]); // remove the low end the loop would pile up
+                    sHx[c] = sLp[c]; sHp[c] = hp;
+                    float x = (c == 0 ? inL : inR) * 0.6f + hp * sGain[c];
+                    for (int s = 0; s < NS; ++s)
+                    {
+                        // y[n] = a x[n] + x[n-K] - a y[n-K]
+                        constexpr float a = 0.62f;
+                        const float yy = a * x + ax[c][s][K - 1] - a * ay[c][s][K - 1];
+                        for (int k = K - 1; k > 0; --k) { ax[c][s][k] = ax[c][s][k - 1]; ay[c][s][k] = ay[c][s][k - 1]; }
+                        ax[c][s][0] = x; ay[c][s][0] = yy;
+                        x = yy;
+                    }
+                    spr[(size_t) (c * ssz + (w & (ssz - 1)))] = x;
+                }
+                outL = o[0] * 0.7f + o[1] * 0.2f;
+                outR = o[1] * 0.7f + o[0] * 0.2f;
+            }
+            else
+            {
+                const bool hall = type == 2;
+                const float* lenMs = hall ? hallMs : plateMs;
+                // pre-delay
+                pre[(size_t) (w & (psz - 1))] = (inL + inR) * 0.5f;
+                float x = hall ? at (pre, 0, psz, 18.0f * ms) : (inL + inR) * 0.5f;
+                for (int k = 0; k < ND; ++k) x = allpass (k, x, diffMs[hall ? 1 : 0][k] * ms, 0.7f);
+                const float cd = 1.0f - std::exp (-twoPi * (hall ? 4800.0f : 8500.0f) / sr);
+                mph += 0.37f / sr; if (mph >= 1.0f) mph -= 1.0f;
+                const float mod = std::sin (twoPi * mph) * 0.25f * ms;
+                float y[NL], sum = 0.0f;
+                for (int i = 0; i < NL; ++i)
+                {
+                    const float d = lenMs[i] * ms + (i == 0 ? mod : i == 4 ? -mod : 0.0f);
+                    lp[i] += (at (lines, i * lsz, lsz, d) - lp[i]) * cd;
+                    y[i] = lp[i] * gain[i];
+                    sum += y[i];
+                }
+                const float hh = sum * (2.0f / NL);  // Householder feedback matrix
+                float l = 0.0f, r = 0.0f;
+                for (int i = 0; i < NL; ++i)
+                {
+                    lines[(size_t) (i * lsz + (w & (lsz - 1)))] = y[i] - hh + x * 0.5f;
+                    (i & 1 ? r : l) += (i & 2 ? -y[i] : y[i]);
+                }
+                outL = l * 0.32f;
+                outR = r * 0.32f;
+            }
+            ++w;
+        }
+    };
 
     struct Voice
     {
@@ -233,6 +382,8 @@ private:
     std::vector<float> dL, dR;
     int dw = 0, dMask = 0;
     float dts = 0, f1 = 0, f2 = 0;
+    Reverb rv;
+    bool rvOn = false;
     float dc[4] {};
     float mw = 0, bend = 0;
     bool sus = false;

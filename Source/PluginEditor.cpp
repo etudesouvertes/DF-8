@@ -160,6 +160,7 @@ DF8Editor::DF8Editor (DF8Processor& p)
         { "LFO", { lw, lwh, lr, lp, lf, lpw }, {} },
         { "VOICE", { vm, ud, gl, vin, spr, pb }, {} },
         { "OUTPUT", { cho, drv, dt, dfb, dmx, vol }, {} },
+        { "REVERB", { rvt, rvd, rvm }, {} },
     };
     static const char* shortNames[pid::NUM] = {
         "Wave", "Octave", "PW", "Level", "Sub",
@@ -171,7 +172,7 @@ DF8Editor::DF8Editor (DF8Processor& p)
         "Filt env", "Osc B", "> Freq A", "> PW A", "> Filter",
         "Wave", "Depth by", "Rate", "Pitch", "Filter", "PW",
         "Mode", "Detune", "Glide", "Vintage", "Spread", "Bend",
-        "Chorus", "Drive", "Delay", "Feedback", "Mix", "Volume" };
+        "Chorus", "Drive", "Delay", "Feedback", "Mix", "Type", "Decay", "Mix", "Volume" };
 
     const auto& defs = paramDefs();
     for (size_t si = 0; si < sections.size(); ++si)
@@ -741,7 +742,7 @@ void DF8Editor::layoutContent()
     confirmDialog.setBounds (content.getLocalBounds());
 
     // rows of sections
-    const std::vector<std::vector<int>> rows { { 0, 1, 2 }, { 3, 4, 5 }, { 6, 7, 8 }, { 9 } };
+    const std::vector<std::vector<int>> rows { { 0, 1, 2 }, { 3, 4, 5 }, { 6, 7, 8 }, { 9, 10 } };
     const int avail = W - 2 * M;
     int y = M + HEAD + GAP;
     size_t ci = 0;

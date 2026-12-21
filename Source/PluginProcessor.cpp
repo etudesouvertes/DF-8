@@ -68,6 +68,9 @@ const std::array<ParamDef, pid::NUM>& paramDefs()
         { "dt",   "Delay Time",      PD::Exp, .02f, 1.5f, .35f, 0, "s", {} },
         { "dfb",  "Delay Feedback",  PD::Lin, 0, .95f, .35f, 0, "pct", {} },
         { "dmx",  "Delay Mix",       PD::Lin, 0, 1, 0, 0, "pct", {} },
+        { "rvt",  "Reverb Type",     PD::Choice, 0, 2, 1, 1, "", { "Spring", "Plate", "Hall" } },
+        { "rvd",  "Reverb Decay",    PD::Exp, .3f, 10, 2, 0, "s", {} },
+        { "rvm",  "Reverb Mix",      PD::Lin, 0, 1, 0, 0, "pct", {} },
         { "vol",  "Volume",          PD::Lin, 0, 1, .7f, 0, "pct", {} },
     } };
     return defs;
@@ -258,6 +261,7 @@ void DF8Processor::randomiseValues()
     setParam (sync, f() < .25f ? 1.0f : 0.0f);
     norm (lr, f() * .7f); setParam (lf, f() < .5f ? 0 : f() * .4f); setParam (lpw, f() < .5f ? 0 : f() * .5f);
     setParam (dmx, f() * .35f); norm (dt, .3f + f() * .6f); setParam (dfb, f() * .6f);
+    norm (rvt, f()); norm (rvd, .2f + f() * .5f); setParam (rvm, f() < .4f ? 0 : f() * .35f);
 }
 
 //==============================================================================

@@ -46,7 +46,11 @@ inline juce::String tagKey (const juce::String& s)
 // パラメーターを増やしたら、ここに足す
 inline bool isAddedLater (const juce::String& paramId)
 {
-    return paramId == "ring";  // リングモジュレーター（Osc A × Osc B）
+    static const juce::StringArray later {
+        "ring",                 // リングモジュレーター（Osc A × Osc B）
+        "rvt", "rvd", "rvm",    // リバーブ
+    };
+    return later.contains (paramId);
 }
 
 // 確認用ツールで別のフォルダーを使うとき

@@ -14,7 +14,7 @@ enum Id
     pmFe, pmO2, pmF, pmPW, pmC,
     lw, lwh, lr, lp, lf, lpw,
     vm, ud, gl, vin, spr, pb,
-    cho, drv, dt, dfb, dmx, vol,
+    cho, drv, dt, dfb, dmx, rvt, rvd, rvm, vol,
     NUM
 };
 }

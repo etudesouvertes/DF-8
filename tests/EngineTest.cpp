@@ -6,7 +6,7 @@
 static const float defs[pid::NUM] = {
     0,2,.5f,.8f,0, 0,2,0,7,.5f,.6f,0, 0,1,-5,0,0,0,
     0,0,1400,.2f,.3f,.4f,.5f,.3f,0, .003f,.45f,.3f,.4f, .003f,.5f,.8f,.35f,.5f,
-    0,0,0,0,0, 0,0,5,0,0,0, 0,.3f,0,.35f,.5f,2, 0,.1f,.35f,.35f,0,.7f };
+    0,0,0,0,0, 0,0,5,0,0,0, 0,.3f,0,.35f,.5f,2, 0,.1f,.35f,.35f,0, 1,2,0, .7f };
 
 struct Case { const char* name; std::initializer_list<std::pair<int, float>> v; };
 
@@ -23,6 +23,9 @@ int main()
         { "unison drive chorus delay", { {vm,1},{drv,1},{cho,3},{dmx,1},{dfb,.95f},{fdr,1} } },
         { "mono glide", { {vm,2},{gl,.3f} } },
         { "ring mod", { {ring,1},{o2s,5},{o2f,23},{o1l,0},{o2l,0} } },
+        { "spring reverb", { {rvt,0},{rvd,4},{rvm,1} } },
+        { "plate reverb", { {rvt,1},{rvd,10},{rvm,1} } },
+        { "hall reverb", { {rvt,2},{rvd,10},{rvm,1},{dmx,1},{dfb,.95f} } },
     };
     const double sr = 48000;
     const int len = 48000 * 2, blk = 256;
