@@ -45,6 +45,9 @@ cmake --build build --config Release --target DF8_VST3 DF8_Standalone DF8EngineT
 
 `build/Release/DF8LibraryTest.exe` は、音色のライブラリーを確かめます（ファイル形式、保存と読み込み、「*」、元に戻す、DAW の状態、一覧・絞り込み・整理、同梱の音色の書き出し、画面の確認と保存の流れ）。作業フォルダー（`DF8LibraryTest.exe out` のように渡す。省略すると一時フォルダー）だけを使い、本物の `Documents` と `settings.json` には書き込みません。画面の図（PNG）も作業フォルダーに書き出します。全部通れば終了コード 0 です。
 
+## 紹介動画
+`python tools/make_promo.py <出力フォルダー>` で、系統ごとの音色めぐりの紹介動画（`DF-8_intro.mp4`、約 77 秒）を作ります。台本どおりに本物の音源と画面で鳴らし（`DF8PromoRender`、BZ-16 の台本と同じ考え方）、ffmpeg で MP4 にまとめます。先に `DF8PromoRender` をビルドし、ffmpeg は `--ffmpeg`・環境変数 `FFMPEG`・imageio-ffmpeg・PATH の順に探します
+
 ## ライセンス
 DF-8 は [GNU Affero General Public License v3](LICENSE)（AGPLv3）で公開するフリーソフトウェアです。無料で使え、改変・再配布もできます。改変したものを配るときは、同じ AGPLv3 でソースも公開してください。DF-8 で作った音や音色は、ご自由にお使いください。
 Études ouvertes のロゴ（[Resources/Icons](Resources/Icons/README.md)）は AGPLv3 の対象外です（© 2026 Études ouvertes. All rights reserved）。改変版を配るときは、ロゴを外すか差し替えてください。

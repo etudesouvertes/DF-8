@@ -36,6 +36,7 @@ public:
     void setMiniKeyboardShown (bool shown);  // 隠しても鍵盤はキー入力を受け続ける（PC キーボードで弾ける）
     void setMiniScopeShown (bool shown);     // 画面下の波形とスペクトル（AD-6・BZ-16 と同じ）
     ScopeView& getMiniScope() { return miniScope; }  // 確認用ツール向け
+    void refreshForTool() { timerCallback(); miniScope.refreshForTest(); }  // 紹介動画の書き出し: タイマーの代わりに 1 コマ分を合わせる
     static constexpr float kMinScale = 0.6f, kMaxScale = 2.0f;
     void setUiScale (float scale);  // 範囲（と画面の大きさ）に収めて大きさを変える
 
