@@ -10,9 +10,9 @@
     "Long Tail",
     "Evolving"
   ],
-  "comment": "Roland style pad: a slowly modulated pulse with the sub, a soft filter swell and chorus I+II.",
+  "comment": "Roland style pad: a slowly modulated pulse with the sub, a soft filter swell and chorus I+II. High-pass as on the Juno, hall reverb.",
   "created": "2026-12-21T01:21:08.686+09:00",
-  "modified": "2026-12-21T01:21:08.686+09:00",
+  "modified": "2026-12-21T12:05:47.753+09:00",
   "params": {
     "o1w": "Pulse",
     "o1o": "8'",
@@ -30,6 +30,7 @@
     "o3o": "16'",
     "o3f": -5.0,
     "o3l": 0.0,
+    "ring": 0.0,
     "noise": 0.0,
     "ft": "Ladder 24",
     "fsm": "Morph",
@@ -40,6 +41,7 @@
     "fkey": 0.4,
     "fvel": 0.1,
     "fmo": 0.0,
+    "hpf": 120.0,
     "fa": 1.4,
     "fd": 3.0,
     "fs": 0.55,
@@ -60,6 +62,8 @@
     "lp": 0.0,
     "lf": 0.0,
     "lpw": 0.4,
+    "ldl": 0.0,
+    "la": 0.0,
     "vm": "Poly",
     "ud": 0.3,
     "gl": 0.0,
@@ -70,7 +74,10 @@
     "drv": 0.15,
     "dt": 0.55,
     "dfb": 0.4,
-    "dmx": 0.15,
+    "dmx": 0.075,
+    "rvt": "Hall",
+    "rvd": 3.5,
+    "rvm": 0.25,
     "vol": 0.65
   }
 }

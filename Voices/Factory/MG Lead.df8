@@ -9,9 +9,9 @@
     "Bright",
     "Mono"
   ],
-  "comment": "Moog style lead: two saws and a square, a resonant driven ladder, glide and vibrato on the wheel.",
+  "comment": "Moog style lead: two saws and a square, a resonant driven ladder, glide and vibrato on the wheel. Vibrato fades in, plate reverb.",
   "created": "2026-12-21T07:12:47.915+09:00",
-  "modified": "2026-12-21T07:12:47.915+09:00",
+  "modified": "2026-12-21T12:05:47.753+09:00",
   "params": {
     "o1w": "Saw",
     "o1o": "8'",
@@ -29,6 +29,7 @@
     "o3o": "8'",
     "o3f": -6.0,
     "o3l": 0.45,
+    "ring": 0.0,
     "noise": 0.0,
     "ft": "Ladder 24",
     "fsm": "Morph",
@@ -39,6 +40,7 @@
     "fkey": 0.7,
     "fvel": 0.3,
     "fmo": 0.0,
+    "hpf": 20.0,
     "fa": 0.005,
     "fd": 0.5,
     "fs": 0.55,
@@ -54,11 +56,13 @@
     "pmPW": "Off",
     "pmC": "Off",
     "lw": "Tri",
-    "lwh": "Mod Wheel",
+    "lwh": "Always",
     "lr": 5.5,
-    "lp": 0.22,
+    "lp": 0.18,
     "lf": 0.0,
     "lpw": 0.0,
+    "ldl": 0.9,
+    "la": 0.0,
     "vm": "Mono",
     "ud": 0.3,
     "gl": 0.1,
@@ -70,6 +74,9 @@
     "dt": 0.38,
     "dfb": 0.3,
     "dmx": 0.15,
+    "rvt": "Plate",
+    "rvd": 1.5,
+    "rvm": 0.1,
     "vol": 0.75
   }
 }

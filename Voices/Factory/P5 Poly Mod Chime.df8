@@ -9,9 +9,9 @@
     "Long Tail",
     "Bright"
   ],
-  "comment": "Prophet-5 style bell: Osc B at an inharmonic interval drives Osc A through Poly Mod.",
+  "comment": "Prophet-5 style bell: Osc B at an inharmonic interval drives Osc A through Poly Mod. Hall reverb.",
   "created": "2026-12-20T23:19:20.476+09:00",
-  "modified": "2026-12-20T23:19:20.476+09:00",
+  "modified": "2026-12-21T12:05:47.753+09:00",
   "params": {
     "o1w": "Tri",
     "o1o": "8'",
@@ -29,6 +29,7 @@
     "o3o": "16'",
     "o3f": -5.0,
     "o3l": 0.0,
+    "ring": 0.0,
     "noise": 0.0,
     "ft": "Ladder 24",
     "fsm": "Morph",
@@ -39,6 +40,7 @@
     "fkey": 0.6,
     "fvel": 0.3,
     "fmo": 0.0,
+    "hpf": 20.0,
     "fa": 0.001,
     "fd": 2.0,
     "fs": 0.0,
@@ -59,6 +61,8 @@
     "lp": 0.0,
     "lf": 0.0,
     "lpw": 0.0,
+    "ldl": 0.0,
+    "la": 0.0,
     "vm": "Poly",
     "ud": 0.3,
     "gl": 0.0,
@@ -69,7 +73,10 @@
     "drv": 0.15,
     "dt": 0.48,
     "dfb": 0.4,
-    "dmx": 0.22,
+    "dmx": 0.11,
+    "rvt": "Hall",
+    "rvd": 3.5,
+    "rvm": 0.25,
     "vol": 0.7
   }
 }

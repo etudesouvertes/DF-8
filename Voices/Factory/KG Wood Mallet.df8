@@ -8,9 +8,9 @@
     "Soft",
     "Punchy"
   ],
-  "comment": "Korg style mallet: triangle with a touch of ring modulation, a resonant 12 dB blip and a short decay.",
+  "comment": "Korg style mallet: triangle with a touch of ring modulation, a resonant 12 dB blip and a short decay. Plate reverb.",
   "created": "2026-12-21T08:13:30.039+09:00",
-  "modified": "2026-12-21T08:13:30.039+09:00",
+  "modified": "2026-12-21T12:05:47.753+09:00",
   "params": {
     "o1w": "Tri",
     "o1o": "8'",
@@ -39,6 +39,7 @@
     "fkey": 1.0,
     "fvel": 0.5,
     "fmo": 0.0,
+    "hpf": 20.0,
     "fa": 0.001,
     "fd": 0.07,
     "fs": 0.0,
@@ -59,6 +60,8 @@
     "lp": 0.0,
     "lf": 0.0,
     "lpw": 0.0,
+    "ldl": 0.0,
+    "la": 0.0,
     "vm": "Poly",
     "ud": 0.3,
     "gl": 0.0,
@@ -70,6 +73,9 @@
     "dt": 0.35,
     "dfb": 0.35,
     "dmx": 0.0,
+    "rvt": "Plate",
+    "rvd": 1.5,
+    "rvm": 0.15,
     "vol": 0.9
   }
 }

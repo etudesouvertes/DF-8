@@ -9,9 +9,9 @@
     "Slow Attack",
     "Soft"
   ],
-  "comment": "Korg style strings: a pulse with its width swept by the LFO, the sub underneath, ensemble I+II.",
+  "comment": "Korg style strings: a pulse with its width swept by the LFO, the sub underneath, ensemble I+II. Three-phase string ensemble, hall reverb.",
   "created": "2026-12-21T08:13:30.039+09:00",
-  "modified": "2026-12-21T08:13:30.039+09:00",
+  "modified": "2026-12-21T12:05:47.753+09:00",
   "params": {
     "o1w": "Pulse",
     "o1o": "8'",
@@ -40,6 +40,7 @@
     "fkey": 0.5,
     "fvel": 0.1,
     "fmo": 0.0,
+    "hpf": 150.0,
     "fa": 0.5,
     "fd": 1.5,
     "fs": 0.85,
@@ -60,17 +61,22 @@
     "lp": 0.0,
     "lf": 0.0,
     "lpw": 0.4,
+    "ldl": 0.0,
+    "la": 0.0,
     "vm": "Poly",
     "ud": 0.3,
     "gl": 0.0,
     "vin": 0.3,
     "spr": 0.8,
     "pb": 2,
-    "cho": "I+II",
+    "cho": "Ensemble",
     "drv": 0.15,
     "dt": 0.35,
     "dfb": 0.35,
     "dmx": 0.0,
-    "vol": 0.6
+    "rvt": "Hall",
+    "rvd": 2.5,
+    "rvm": 0.2,
+    "vol": 0.732
   }
 }

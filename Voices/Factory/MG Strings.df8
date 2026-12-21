@@ -9,9 +9,9 @@
     "Slow Attack",
     "Soft"
   ],
-  "comment": "Moog style strings: saw and pulse with Osc C an octave up, an open ladder, chorus II for the ensemble.",
+  "comment": "Moog style strings: saw and pulse with Osc C an octave up, an open ladder, chorus II for the ensemble. String ensemble, hall reverb.",
   "created": "2026-12-21T07:12:47.915+09:00",
-  "modified": "2026-12-21T07:12:47.915+09:00",
+  "modified": "2026-12-21T12:05:47.753+09:00",
   "params": {
     "o1w": "Saw",
     "o1o": "8'",
@@ -29,6 +29,7 @@
     "o3o": "4'",
     "o3f": 5.0,
     "o3l": 0.3,
+    "ring": 0.0,
     "noise": 0.0,
     "ft": "Ladder 24",
     "fsm": "Morph",
@@ -39,6 +40,7 @@
     "fkey": 0.5,
     "fvel": 0.1,
     "fmo": 0.0,
+    "hpf": 20.0,
     "fa": 0.5,
     "fd": 1.5,
     "fs": 0.85,
@@ -59,17 +61,22 @@
     "lp": 0.0,
     "lf": 0.0,
     "lpw": 0.25,
+    "ldl": 0.0,
+    "la": 0.0,
     "vm": "Poly",
     "ud": 0.3,
     "gl": 0.0,
     "vin": 0.4,
     "spr": 0.7,
     "pb": 2,
-    "cho": "II",
+    "cho": "Ensemble",
     "drv": 0.2,
     "dt": 0.35,
     "dfb": 0.35,
     "dmx": 0.0,
-    "vol": 0.6
+    "rvt": "Hall",
+    "rvd": 2.5,
+    "rvm": 0.2,
+    "vol": 0.656
   }
 }
