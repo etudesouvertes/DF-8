@@ -26,6 +26,10 @@ TOUR = [
 ]
 SEG = 4.4  # 1 音色の長さ（秒）。最後の 0.5 秒は余韻
 SCOPE_SEG = 11.0  # Scope ページの場面の長さ（秒）
+# サウンドロゴ（tools/promo の音色。8 声を 1 つの A4 に重ねる）と、オープニング・終わりの表題
+LOGO_VOICE = "Sound Logo"
+LOGO_GAIN = 3.0  # 本編より少し大きく（AD-6 と同じ）。新しく作った DF-8 で鳴らすので、冒頭と終わりは同じ音になる
+LOGO_TITLE = "DF-8|8-Voice Analog Modelling Polysynth"
 
 # C マイナーの和音（MIDI ノート）
 Cm9 = [48, 55, 58, 62, 63]
@@ -77,13 +81,11 @@ def phrase(kind, t0, ev):
 
 def script():
     ev = [(0, "size 1260 916")]
-    # 表題（Analog Pad の和音の上に）
-    ev.append((0, "voice 0 Analog Pad"))
-    ev.append((0, "title 0.2 4.3 DF-8|8-voice analog modelling polysynth"))
-    t = 0.0
-    for n in [45, 52, 55, 59, 60]:
-        ev.append((0.25, "on 0.25 %d 0.6" % n))
-        ev.append((4.0, "off 4.0 %d" % n))
+    # オープニング（AD-6・BZ-16 と同じ）: マークの青い点が出る 0.9 秒にサウンドロゴ（A4 を 1 音）
+    # 溶けて見えてくる画面には、もう最初の音色を出しておく
+    ev.append((0, "voice 0 " + TOUR[0][0]))
+    ev.append((0, "logo 0 4.5 " + LOGO_TITLE))
+    ev.append((0.9, "sting 0.9 %.1f 2.1 69 0.8 %s" % (LOGO_GAIN, LOGO_VOICE)))
     t = 4.5
     for voice, big, small, kind, db in TOUR:
         ev.append((t, "voice %.3f %s" % (t, voice)))
@@ -103,21 +105,24 @@ def script():
         ev.append((t + en, "off %.3f %d" % (t + en, n)))
     t += SCOPE_SEG
     ev.append((t, "page %.3f off" % t))
-    # 機能の一覧（Synthex Pad の和音の上に）、最後に表題
+    # 機能の一覧（Synthex Pad の和音の上に）。終わりの表題の背景が入りきるまで残す
     ev.append((t, "voice %.3f EL Synthex Pad" % t))
     ev.append((t, "gain %.3f 2.5" % t))
     ev.append((t, "cap %.3f |" % t))
-    for i, c in enumerate([Cm9, Abmaj7]):
+    for t0, t1, c in [(0.1, 3.2, Cm9), (3.3, 5.6, Abmaj7)]:
         for n in c:
-            ev.append((t + 0.1 + i * 4.2, "on %.3f %d 0.6" % (t + 0.1 + i * 4.2, n)))
-            ev.append((t + 4.2 + i * 4.2, "off %.3f %d" % (t + 4.2 + i * 4.2, n)))
+            ev.append((t + t0, "on %.3f %d 0.6" % (t + t0, n)))
+            ev.append((t + t1, "off %.3f %d" % (t + t1, n)))
     ev.append((t, "list %.3f %.3f What's inside|217 factory voices in 14 vintage styles|Ladder and SEM filters, high-pass, poly mod, ring modulator"
                   "|LFO delay and tremolo, unison, glide, analog drift|Chorus, Ensemble, delay, spring / plate / hall reverb"
-                  "|Voice library: banks, categories, tags, search|Output scope with a 3D waterfall view" % (t + 0.2, t + 6.4)))
-    ev.append((t, "title %.3f %.3f DF-8|VST3 and Standalone for Windows" % (t + 6.6, t + 10.4)))
-    ev.append((t, "end %.3f" % (t + 10.6)))
+                  "|Voice library: banks, categories, tags, search|Output scope with a 3D waterfall view|VST3 and Standalone for Windows" % (t + 0.2, t + 6.9)))
+    # 終わりの表題（AD-6・BZ-16 と同じ）: Pad の余韻を下げ、青い点が出る 0.2 秒にサウンドロゴ
+    ev.append((t + 6.0, "gain %.3f -40" % (t + 6.0)))
+    ev.append((t + 6.4, "ending %.3f %.3f %s" % (t + 6.4, t + 10.9, LOGO_TITLE)))
+    ev.append((t + 6.6, "sting %.3f %.1f 2.1 69 0.8 %s" % (t + 6.6, LOGO_GAIN, LOGO_VOICE)))
+    ev.append((t, "end %.3f" % (t + 11.2)))  # 消えきった背景を少し残す
     ev.sort(key=lambda e: e[0])
-    return "\n".join(line for _, line in ev) + "\n", t + 10.6
+    return "\n".join(line for _, line in ev) + "\n", t + 11.2
 
 
 def find_ffmpeg(arg):
