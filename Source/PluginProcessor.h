@@ -82,6 +82,9 @@ public:
     std::atomic<int> voiceStates[df8::Engine::N] {};
     std::atomic<float> uiScale { 0.0f };  // 画面の拡大率（0 = まだ決めていない）。状態に保存する
     std::atomic<bool> libraryShown { false };  // Library のページを開いているか（画面を作り直しても戻す。保存はしない）
+    // 画面下の鍵盤（Mini Keyboard）を出すか。隠しても PC キーボードでは弾ける。プロジェクトに保存する
+    std::atomic<bool> miniKeyboardShown { true };
+    bool defaultMiniKeyboardShown() const { return wrapperType != wrapperType_VST3; }  // DAW では最初は隠す（BZ-16 と同じ）
 
     static constexpr const char* kStartupVoice = "SEM Brass.df8";  // 起動したときの音色（同梱の音色のファイル名）
 

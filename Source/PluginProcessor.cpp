@@ -135,6 +135,7 @@ DF8Processor::DF8Processor()
     for (auto* p : getParameters())
         p->addListener (this);  // 画面の操作（ジェスチャー）を元に戻す履歴に
     loadFactoryPrograms();
+    miniKeyboardShown = defaultMiniKeyboardShown();
 
     // 起動したときの音色（同梱の音色。なければ Init）
     int startup = 0;
@@ -476,6 +477,7 @@ void DF8Processor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("voiceFile", getVoiceFile().getFullPathName(), nullptr);
     state.setProperty ("voiceModified", isVoiceModified(), nullptr);
     state.setProperty ("factoryProgram", currentProgram.load(), nullptr);
+    state.setProperty ("miniKeyboard", miniKeyboardShown.load(), nullptr);
     if (auto xml = state.createXml()) copyXmlToBinary (*xml, destData);
 }
 
@@ -493,6 +495,7 @@ void DF8Processor::setStateInformation (const void* data, int sizeInBytes)
             }
             if (vt.hasProperty ("uiScale"))
                 uiScale = (float) vt.getProperty ("uiScale");
+            miniKeyboardShown = (bool) vt.getProperty ("miniKeyboard", defaultMiniKeyboardShown());
             // 番号だけ戻す（音は保存した値のまま）。後回しの切り替えは取り消す
             cancelPendingUpdate();
             pendingProgram = -1;
@@ -517,7 +520,7 @@ void DF8Processor::setStateInformation (const void* data, int sizeInBytes)
                 info.name = juce::isPositiveAndBelow (old, (int) std::size (oldPresets)) ? oldPresets[old] : "Init";
             }
 
-            for (auto key : { "program", "uiScale", "voiceInfo", "voiceFile", "voiceModified", "factoryProgram" })
+            for (auto key : { "program", "uiScale", "voiceInfo", "voiceFile", "voiceModified", "factoryProgram", "miniKeyboard" })
                 vt.removeProperty (key, nullptr);
             // 前の版の状態に無いパラメーター（あとから足したもの）は初期値に。
             // 書いておかないと replaceState は今の値をそのまま残す

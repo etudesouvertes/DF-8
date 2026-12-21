@@ -233,6 +233,7 @@ void stateTest (const juce::File& root)
     a.saveVoice (file, info, msg);
     setValue (a, "fr", 0.77f);  // 保存のあとに編集
     a.uiScale = 1.25f;
+    a.miniKeyboardShown = ! a.miniKeyboardShown.load();
     juce::MemoryBlock mb;
     a.getStateInformation (mb);
 
@@ -244,6 +245,8 @@ void stateTest (const juce::File& root)
                && b.getVoiceFile() == file && b.isVoiceModified(),
            b.getVoiceInfo().name);
     check ("Window size comes back, history is cleared", std::abs (b.uiScale.load() - 1.25f) < 1.0e-6f && ! b.canUndo());
+    check ("Mini Keyboard shown / hidden comes back, and is not left in the parameter state",
+           b.miniKeyboardShown.load() == a.miniKeyboardShown.load() && ! b.apvts.state.hasProperty ("miniKeyboard"));
     check ("The .df8 file is not read again (the project keeps its own values)", std::abs (value (b, "fr") - 0.77f) < 1.0e-4f);
 
     // 前の版の状態（Ring が無い）を読むと、Ring は今の値のままでなく初期値の 0 に
@@ -439,6 +442,17 @@ void editorTest (const juce::File& root)
 
     std::unique_ptr<juce::AudioProcessorEditor> editor { p.createEditorAndMakeActive() };
     auto& ed = dynamic_cast<DF8Editor&> (*editor);
+    // Mini Keyboard: 出すと鍵盤の帯の分だけ窓が高くなり、隠すと元の高さに
+    ed.setUiScale (1.0f);
+    ed.setMiniKeyboardShown (true);
+    check ("Mini Keyboard shown: the window is taller by the keyboard strip",
+           ed.getHeight() == DF8Editor::kHeight + DF8Editor::kKeysH && ed.getWidth() == DF8Editor::kWidth, juce::String (ed.getHeight()));
+    shot (ed, "keyboard_shown");
+    ed.setMiniKeyboardShown (false);
+    check ("Mini Keyboard hidden: the window is back to its short height",
+           ed.getHeight() == DF8Editor::kHeight && ! p.miniKeyboardShown.load(), juce::String (ed.getHeight()));
+    shot (ed, "keyboard_hidden");
+    ed.setMiniKeyboardShown (true);
     ed.setLibraryShown (true);
     auto& lib = ed.getLibrary();
     check ("Opening the page reads the folder", lib.getNumShown() == 8, juce::String (lib.getNumShown()));

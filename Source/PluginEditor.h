@@ -35,7 +35,10 @@ public:
     bool keyPressed (const juce::KeyPress&) override;
     void mouseDown (const juce::MouseEvent&) override;
 
-    static constexpr int kWidth = 1260, kHeight = 604;  // 拡大率 100% の大きさ
+    static constexpr int kWidth = 1260, kHeight = 604;  // 拡大率 100% の大きさ（Mini Keyboard を隠したとき）
+    static constexpr int kKeyboardH = 64, kKeysH = 8 + kKeyboardH;  // 鍵盤の帯（出すと、この分だけ窓が高くなる）
+    int baseHeight() const { return kHeight + (proc.miniKeyboardShown.load() ? kKeysH : 0); }  // 拡大前の高さ
+    void setMiniKeyboardShown (bool shown);  // 隠しても鍵盤はキー入力を受け続ける（PC キーボードで弾ける）
     static constexpr float kMinScale = 0.6f, kMaxScale = 2.0f;
     void setUiScale (float scale);  // 範囲（と画面の大きさ）に収めて大きさを変える
 
@@ -83,7 +86,7 @@ private:
         std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> cAtt;
     };
     struct Section { juce::String title; std::vector<int> params; juce::Rectangle<int> bounds; };
-    static constexpr int kLibrarySections = 9;  // Library のページでは、上の 3 段（OUTPUT の段より前）を Library で覆う
+    static constexpr int kLibrarySections = 8;  // Library のページでは、上の 3 段（VOICE の段より前）を Library で覆う
 
     void timerCallback() override;
     void setStatus (const juce::String& text);
@@ -107,7 +110,7 @@ private:
     juce::Label voiceNameLabel;
     juce::TextButton libraryButton { "Library" }, openButton { "Open" }, saveButton { "Save" }, saveAsButton { "Save As" },
         initButton { "Init" }, undoButton { "Undo" }, redoButton { "Redo" },
-        randomButton { "Random" }, panicButton { "Panic" };
+        randomButton { "Random" }, panicButton { "Panic" }, miniKeyboardButton { "Mini Keyboard" };
     Scope scope;
     juce::MidiKeyboardComponent keyboard;
     juce::Rectangle<int> ledArea, statusArea;
