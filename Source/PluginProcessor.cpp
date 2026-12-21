@@ -66,7 +66,7 @@ const std::array<ParamDef, pid::NUM>& paramDefs()
         { "vin",  "Vintage",         PD::Lin, 0, 1, .35f, 0, "pct", {} },
         { "spr",  "Stereo Spread",   PD::Lin, 0, 1, .5f, 0, "pct", {} },
         { "pb",   "Bend Range",      PD::Lin, 1, 12, 2, 1, "st", {} },
-        { "cho",  "Chorus",          PD::Choice, 0, 3, 0, 1, "", { "Off", "I", "II", "I+II" } },
+        { "cho",  "Chorus",          PD::Choice, 0, 4, 0, 1, "", { "Off", "I", "II", "I+II", "Ensemble" } },  // Ensemble はあとから足した
         { "drv",  "Output Drive",    PD::Lin, 0, 1, .1f, 0, "pct", {} },
         { "dt",   "Delay Time",      PD::Exp, .02f, 1.5f, .35f, 0, "s", {} },
         { "dfb",  "Delay Feedback",  PD::Lin, 0, .95f, .35f, 0, "pct", {} },

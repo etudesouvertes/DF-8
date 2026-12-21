@@ -6,7 +6,7 @@
 //  - 12 dB high-pass (no resonance) before the main filter, fixed cutoff
 //  - Prophet-style Poly Mod (filter env + osc B -> freq A / PW A / cutoff, audio rate)
 //  - "Vintage": per-voice component tolerance and slow random pitch/cutoff drift
-//  - BBD-style chorus (I / II / I+II), ping-pong delay, drive, reverb (spring / plate / hall)
+//  - BBD-style chorus (I / II / I+II) or 3-phase string ensemble, ping-pong delay, drive, reverb (spring / plate / hall)
 #include "Params.h"
 #include <algorithm>
 #include <array>
@@ -178,7 +178,24 @@ public:
             if (p[pid::drv] > 0.001f) { L = th (L * dd) * dn2; R = th (R * dd) * dn2; }
 
             const int ch = (int) p[pid::cho];
-            if (ch > 0)
+            if (ch == 4)
+            {
+                // string ensemble: three taps, each swept by a slow and a fast LFO, 120 degrees apart
+                eph1 += 0.6f / sr; if (eph1 >= 1.0f) eph1 -= 1.0f;
+                eph2 += 5.9f / sr; if (eph2 >= 1.0f) eph2 -= 1.0f;
+                cb[cw] = (L + R) * 0.5f;
+                float t[3];
+                for (int k = 0; k < 3; ++k)
+                {
+                    const float ph = (float) k / 3.0f;
+                    const float d = 0.0062f + 0.0011f * std::sin (2.0f * pi * (eph1 + ph)) + 0.00013f * std::sin (2.0f * pi * (eph2 + ph));
+                    t[k] = rd (cb, cw, d * sr, 4095);
+                }
+                cw = (cw + 1) & 4095;
+                c1 += (t[0] + 0.5f * t[1] - c1) * 0.5f; c2 += (t[2] + 0.5f * t[1] - c2) * 0.5f;
+                L = L * 0.6f + c1 * 0.55f; R = R * 0.6f + c2 * 0.55f;
+            }
+            else if (ch > 0)
             {
                 static constexpr float rate[4] = { 0.0f, 0.513f, 0.863f, 9.75f };
                 static constexpr float dep[4]  = { 0.0f, 0.0019f, 0.0021f, 0.0004f };
@@ -380,7 +397,7 @@ private:
     int bp = 0;
     float cb[4096] {};
     int cw = 0;
-    float cph = 0, c1 = 0, c2 = 0;
+    float cph = 0, c1 = 0, c2 = 0, eph1 = 0, eph2 = 0;
     std::vector<float> dL, dR;
     int dw = 0, dMask = 0;
     float dts = 0, f1 = 0, f2 = 0;

@@ -23,6 +23,7 @@ int main()
         { "unison drive chorus delay", { {vm,1},{drv,1},{cho,3},{dmx,1},{dfb,.95f},{fdr,1} } },
         { "mono glide", { {vm,2},{gl,.3f} } },
         { "ring mod", { {ring,1},{o2s,5},{o2f,23},{o1l,0},{o2l,0} } },
+        { "ensemble", { {cho,4},{aa,.3f} } },
         { "hpf 800 Hz", { {hpf,800},{o1o,0},{sub,1} } },
         { "lfo delay + tremolo", { {lw,1},{lr,6},{lp,.3f},{lf,.3f},{lpw,.4f},{ldl,.8f},{la,1} } },
         { "spring reverb", { {rvt,0},{rvd,4},{rvm,1} } },
