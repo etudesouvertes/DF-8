@@ -54,6 +54,8 @@ inline bool isAddedLater (const juce::String& paramId)
         "dmd", "dsy", "dhc", "dlc", "dwo",       // ディレイの Mode・Sync・Hi Cut・Lo Cut・Wow
         "rvp", "rvn", "rvl",                     // リバーブの Pre-delay・Tone・Lo Cut
         "fxDrv", "fxCho", "fxDly", "fxRev",      // エフェクトの段ごとのオン / オフ
+        "eqLo", "eqMid", "eqMf", "eqHi", "fxEq", // EQ
+        "phSt", "phS", "phR", "phD", "phF", "phM", "fxPha",  // フェイザー
     };
     return later.contains (paramId)
         || paramId.startsWith ("arp");  // アルペジエーター

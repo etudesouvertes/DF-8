@@ -54,7 +54,7 @@ public:
     void setArpShown (bool shown);
     bool isArpShown() const { return arpPage.isVisible(); }
     ArpView& getArpPage() { return arpPage; }  // 確認用ツール向け
-    // FX のページ。上の 3 段の場所に、エフェクトのつながりと、DELAY・REVERB・DRIVE・CHORUS の全部のつまみを開く
+    // FX のページ。上の 3 段の場所に、エフェクトのつながりと、全部のエフェクトのつまみを開く
     void setFxShown (bool shown);
     bool isFxShown() const { return fxFlow.isVisible(); }
     FxFlow& getFxFlow() { return fxFlow; }  // 確認用ツール向け
@@ -109,7 +109,9 @@ private:
     static constexpr int kMainSections = 11;    // sections の頭から 11 段がいつもの 4 段。その後ろが FX のページの段
     static constexpr int kLibrarySections = 8;  // Library・Arp・FX のページでは、上の 3 段（VOICE の段より前）を覆う。Scope のページは全部の段
     void updatePageCover();  // ページで覆う段のつまみを隠す・戻す
-    void layoutRows (const std::vector<std::vector<int>>& rows, int y);  // 段を横に並べ、つまみを置く
+    // 段を横に並べ、つまみを置く。compact = FX のページ（つまみを小さく、段を低く）
+    void layoutRows (const std::vector<std::vector<int>>& rows, int y, bool compact = false);
+    static constexpr int kFlowH = 72, kCompactRow = 91;  // FX のページ: つながりの帯と、つまみの段の高さ
     void updateEffectDimming();  // 切ったエフェクトのつまみ、Sync 中の Time を薄く
     void closePagesExcept (juce::Component* keep);
     bool pageCoversTop() const { return library.isVisible() || arpPage.isVisible() || fxFlow.isVisible(); }

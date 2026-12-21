@@ -20,6 +20,9 @@ enum Id
     dmd, dsy, dhc, dlc, dwo,        // ディレイ: Mode・Sync・Hi Cut・Lo Cut・Wow（あとから足した）
     rvp, rvn, rvl,                  // リバーブ: Pre-delay・Tone・Lo Cut（あとから足した）
     fxDrv, fxCho, fxDly, fxRev,     // エフェクトの段ごとのオン / オフ（あとから足した。初期値はオン）
+    eqLo, eqMid, eqMf, eqHi,        // EQ: Low・Mid・Mid の周波数・High（あとから足した）
+    phSt, phS, phR, phD, phF, phM,  // フェイザー: Stages・Sync・Rate・Depth・Feedback・Mix（あとから足した）
+    fxEq, fxPha,                    // EQ・フェイザーのオン / オフ（初期値はオフ）
     arpOn, arpMode, arpOct, arpRate, arpLen, arpSwing, arpLatch, arpBpm,
     arpStep,  // ここから拍ごとの値: Velocity ×32、Gate ×32、Octave ×32、Play ×32（arpStepId で番号を出す）
     NUM = arpStep + 4 * kArpSteps

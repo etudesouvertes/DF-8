@@ -132,11 +132,13 @@ DF8Editor::DF8Editor (DF8Processor& p)
         { "VOICE", { vm, ud, gl, vin, spr, pb }, {} },
         { "OUTPUT", { cho, drv, dt, dfb, dmx, vol }, {} },
         { "REVERB", { rvt, rvd, rvm }, {} },
-        // FX のページ（kMainSections から）
+        // FX のページ（kMainSections から。つながりの順）
+        { "DRIVE", { drv }, {}, true },
+        { "EQ", { eqLo, eqMid, eqMf, eqHi }, {}, true },
+        { "PHASER", { phSt, phS, phR, phD, phF, phM }, {}, true },
+        { "CHORUS", { cho }, {}, true },
         { "DELAY", { dmd, dsy, dt, dfb, dhc, dlc, dwo, dmx }, {}, true },
         { "REVERB", { rvt, rvp, rvd, rvn, rvl, rvm }, {}, true },
-        { "DRIVE", { drv }, {}, true },
-        { "CHORUS", { cho }, {}, true },
     };
     static const char* shortNames[] = {
         "Wave", "Octave", "PW", "Level", "Sub",
@@ -156,7 +158,16 @@ DF8Editor::DF8Editor (DF8Processor& p)
         switch (idx)
         {
             case dmd: case cho: return "Mode";
-            case dsy: return "Sync";
+            case dsy: case phS: return "Sync";
+            case eqLo: return "Low";
+            case eqMid: return "Mid";
+            case eqMf: return "Mid Freq";
+            case eqHi: return "High";
+            case phSt: return "Stages";
+            case phR: return "Rate";
+            case phD: return "Depth";
+            case phF: return "Feedback";
+            case phM: return "Mix";
             case dt:  return "Time";
             case dhc: return "Hi Cut";
             case dlc: case rvl: return "Lo Cut";
@@ -600,7 +611,8 @@ void DF8Editor::updateEffectDimming()
 {
     auto on = [this] (int index) { return proc.apvts.getRawParameterValue (paramDefs()[(size_t) index].id)->load() > 0.5f; };
     const bool drive = on (pid::fxDrv), chorus = on (pid::fxCho), delay = on (pid::fxDly), reverb = on (pid::fxRev);
-    const bool synced = on (pid::dsy);
+    const bool eqOn = on (pid::fxEq), phaser = on (pid::fxPha);
+    const bool synced = on (pid::dsy), phaserSynced = on (pid::phS);
     for (auto& c : controls)
     {
         bool active = true;
@@ -611,6 +623,9 @@ void DF8Editor::updateEffectDimming()
             case pid::dt:  active = delay && ! synced; break;
             case pid::dmd: case pid::dsy: case pid::dfb: case pid::dhc: case pid::dlc: case pid::dwo: case pid::dmx: active = delay; break;
             case pid::rvt: case pid::rvp: case pid::rvd: case pid::rvn: case pid::rvl: case pid::rvm: active = reverb; break;
+            case pid::eqLo: case pid::eqMid: case pid::eqMf: case pid::eqHi: active = eqOn; break;
+            case pid::phR: active = phaser && ! phaserSynced; break;
+            case pid::phSt: case pid::phS: case pid::phD: case pid::phF: case pid::phM: active = phaser; break;
             default: continue;
         }
         const float alpha = active ? 1.0f : 0.4f;
@@ -877,8 +892,9 @@ void DF8Editor::resized()
     layoutContent();
 }
 
-void DF8Editor::layoutRows (const std::vector<std::vector<int>>& rows, int y)
+void DF8Editor::layoutRows (const std::vector<std::vector<int>>& rows, int y, bool compact)
 {
+    const int rowH = compact ? kCompactRow : ROW, knobH = compact ? 54 : 70, top = compact ? 18 : 22;
     const int avail = W - 2 * M;
     // メニューはノブより幅を取る（「Ladder 24」などが切れないように）
     auto weight = [] (int idx) { return paramDefs()[(size_t) idx].kind == ParamDef::Choice ? kChoiceWeight : 1.0f; };
@@ -896,21 +912,21 @@ void DF8Editor::layoutRows (const std::vector<std::vector<int>>& rows, int y)
             float sw = 16.0f;
             for (int idx : sec.params) sw += weight (idx) * cw;
             const int swi = (int) std::round (sw);
-            sec.bounds = { (int) std::round (x), y, swi, ROW };
+            sec.bounds = { (int) std::round (x), y, swi, rowH };
             float cx = x + 8.0f;
             for (auto* cp : sec.ctrl)
             {
                 auto& c = *cp;
                 const float wf = weight (c.index) * cw;
-                const int ix = (int) std::round (cx), w = (int) std::round (cx + wf) - ix, cy = y + 22;
-                if (c.choice) c.combo->setBounds (ix + 3, cy + 18, w - 6, 26);
-                else c.slider->setBounds (ix, cy, w, 70);
-                c.label->setBounds (ix - 4, cy + 70, w + 8, 16);
+                const int ix = (int) std::round (cx), w = (int) std::round (cx + wf) - ix, cy = y + top;
+                if (c.choice) c.combo->setBounds (ix + 3, cy + knobH / 2 - 13, w - 6, 26);
+                else c.slider->setBounds (ix, cy, w, knobH);
+                c.label->setBounds (ix - 4, cy + knobH, w + 8, 16);
                 cx += wf;
             }
             x += (float) swi + GAP;
         }
-        y += ROW + GAP;
+        y += rowH + GAP;
     }
 }
 
@@ -947,8 +963,8 @@ void DF8Editor::layoutContent()
     pageArea = { M, M + HEAD + GAP, W - 2 * M, 3 * ROW + 2 * GAP };
     library.setBounds (pageArea);
     arpPage.setBounds (pageArea);
-    // FX のページ: 上の段にエフェクトのつながり、その下に DELAY の段と、REVERB・DRIVE・CHORUS の段
-    fxFlow.setBounds (pageArea.withHeight (ROW));
+    // FX のページ: 上の帯にエフェクトのつながり、その下につまみの 3 段
+    fxFlow.setBounds (pageArea.withHeight (kFlowH));
     // Scope のページ: つまみの 4 段と、Mini Scope を出しているならその帯まで
     scopeArea = { M, M + HEAD + GAP, W - 2 * M, 4 * ROW + 3 * GAP + (proc.miniScopeShown.load() ? kMiniScopeH : 0) };
     scopePage.setBounds (scopeArea.reduced (10, 6));
@@ -959,7 +975,9 @@ void DF8Editor::layoutContent()
     const int avail = W - 2 * M;
     int y = M + HEAD + GAP;
     layoutRows ({ { 0, 1, 2 }, { 3, 4, 5 }, { 6, 7 }, { 8, 9, 10 } }, y);
-    layoutRows ({ { kMainSections }, { kMainSections + 1, kMainSections + 2, kMainSections + 3 } }, y + ROW + GAP);
+    // FX のページ: つながりの順に DRIVE・EQ・PHASER / CHORUS・DELAY / REVERB
+    layoutRows ({ { kMainSections, kMainSections + 1, kMainSections + 2 }, { kMainSections + 3, kMainSections + 4 }, { kMainSections + 5 } },
+                y + kFlowH + GAP, true);
     y += 4 * (ROW + GAP);
 
     // 下: Mini Scope の帯（波形とスペクトル）と鍵盤の帯（どちらも窓の幅いっぱい）

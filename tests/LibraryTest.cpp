@@ -584,12 +584,25 @@ void editorTest (const juce::File& root)
         setValue (p, "rvm", 0.25f);
         setValue (p, "rvp", 0.04f);
         setValue (p, "fxCho", 0);
+        setValue (p, "fxEq", 1);
+        setValue (p, "eqLo", 3);
+        setValue (p, "eqMid", -4.5f);
+        setValue (p, "eqHi", 2);
+        setValue (p, "fxPha", 1);
+        setValue (p, "phSt", 2);   // 8 Stage
+        setValue (p, "phS", 4);    // 1/2
+        setValue (p, "phF", 0.6f);
         auto& flow = ed.getFxFlow();
         flow.refreshForTest();
         ed.refreshForTool();
         check ("FX flow shows the delay with its sync and marks chorus off",
-               flow.summary (2).contains ("Stereo") && flow.summary (2).contains ("1/8D") && ! flow.isOn (1) && flow.isOn (2),
-               flow.summary (2));
+               flow.summary (4).contains ("Stereo") && flow.summary (4).contains ("1/8D") && ! flow.isOn (3) && flow.isOn (4),
+               flow.summary (4));
+        check ("FX flow shows the EQ gains and the phaser stages and sync",
+               flow.isOn (1) && flow.summary (1) == "L +3.0  M -4.5  H +2.0" && flow.isOn (2) && flow.summary (2).startsWith ("8-stage  1/2"),
+               flow.summary (1) + " / " + flow.summary (2));
+        check ("FX page knobs fit in the page (three compact rows under the flow)",
+               ed.getFxFlow().getBottom() < ed.getArpPage().getBottom(), ed.getFxFlow().getBounds().toString());
         shot (ed, "fx");
         for (size_t i = 0; i < before.size(); ++i) p.getParameters()[(int) i]->setValueNotifyingHost (before[i]);
     }

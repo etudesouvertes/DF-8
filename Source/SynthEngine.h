@@ -8,6 +8,8 @@
 //  - "Vintage": per-voice component tolerance and slow random pitch/cutoff drift
 //  - BBD-style chorus (I / II / I+II) or 3-phase string ensemble, drive, reverb (spring / plate / hall, pre-delay, tone, low cut)
 //  - Delay: ping-pong / stereo / mono, tempo sync, high / low cut in the feedback, tape wow. Each effect can be switched off
+//  - 3-band EQ (low shelf, mid peak, high shelf) and a 4 / 6 / 8-stage stereo phaser with feedback and tempo sync
+//  - Order: drive -> EQ -> phaser -> chorus -> delay -> reverb
 #include "Params.h"
 #include <algorithm>
 #include <array>
@@ -65,6 +67,10 @@ public:
         dc[0] = dc[1] = dc[2] = dc[3] = 0.0f;
         c1 = c2 = f1 = f2 = h1L = h1R = wph1 = wph2 = 0.0f;
         dOn = true;
+        for (auto& b : eq) b.clear();
+        eqActive = phOn = false;
+        std::fill (std::begin (eqLast), std::end (eqLast), 1.0e9f);  // サンプルレートが変わっても係数を作り直す
+        phPh = 0.0f;
         rv.clear();
         rvOn = false;
     }
@@ -179,6 +185,33 @@ public:
             y = R - dc[2] + 0.9975f * dc[3]; dc[2] = R; dc[3] = y; R = y;
 
             if (p[pid::fxDrv] > 0.5f && p[pid::drv] > 0.001f) { L = th (L * dd) * dn2; R = th (R * dd) * dn2; }
+
+            // EQ（全部 0 dB なら何もしない）
+            if (eqActive)
+                for (auto& b : eq) { L = b.run (L, 0); R = b.run (R, 1); }
+
+            // Phaser: first-order all-pass stages swept by an LFO (the right side a quarter turn later), with feedback
+            if (p[pid::fxPha] > 0.5f)
+            {
+                if (! phOn) { std::fill (&phX[0][0], &phX[0][0] + 2 * 8, 0.0f); std::fill (&phY[0][0], &phY[0][0] + 2 * 8, 0.0f); phFb[0] = phFb[1] = 0.0f; phOn = true; }
+                const float fb = p[pid::phF], mix = p[pid::phM];
+                float* io[2] { &L, &R };
+                for (int c = 0; c < 2; ++c)
+                {
+                    const float a = phA[c];
+                    float x = *io[c] + th (phFb[c] * fb);
+                    for (int k = 0; k < phStages; ++k)
+                    {
+                        const float ap = a * x + phX[c][k] - a * phY[c][k];
+                        phX[c][k] = x; phY[c][k] = ap;
+                        x = ap;
+                    }
+                    phFb[c] = x;
+                    *io[c] = *io[c] * (1.0f - mix) + x * mix;
+                }
+            }
+            else
+                phOn = false;
 
             const int ch = p[pid::fxCho] > 0.5f ? (int) p[pid::cho] : 0;
             if (ch == 4)
@@ -488,6 +521,82 @@ private:
     float lph = 0, lv = 0, sh = 0, lpv = 0, lfv = 0, lpwv = 0, lav = 0;
     uint32_t tick = 0, ageCounter = 0, rng = 0x9E3779B9u;
     float dd = 1, dn2 = 1;
+
+    // EQ: three biquads (RBJ), transposed direct form II, left and right
+    struct Biquad
+    {
+        float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1[2] {}, z2[2] {};
+        float run (float x, int c)
+        {
+            const float y = b0 * x + z1[c];
+            z1[c] = b1 * x - a1 * y + z2[c];
+            z2[c] = b2 * x - a2 * y;
+            return y;
+        }
+        void set (double B0, double B1, double B2, double A0, double A1, double A2)
+        {
+            b0 = (float) (B0 / A0); b1 = (float) (B1 / A0); b2 = (float) (B2 / A0); a1 = (float) (A1 / A0); a2 = (float) (A2 / A0);
+        }
+        void clear() { z1[0] = z1[1] = z2[0] = z2[1] = 0.0f; }
+    };
+    Biquad eq[3];
+    bool eqActive = false;
+    float eqLast[4] { 1.0e9f, 1.0e9f, 1.0e9f, 1.0e9f };
+
+    void updateEq()
+    {
+        const bool on = p[pid::fxEq] > 0.5f
+                        && (std::abs (p[pid::eqLo]) > 0.05f || std::abs (p[pid::eqMid]) > 0.05f || std::abs (p[pid::eqHi]) > 0.05f);
+        if (on && ! eqActive)
+            for (auto& b : eq) b.clear();
+        eqActive = on;
+        if (! on || (p[pid::eqLo] == eqLast[0] && p[pid::eqMid] == eqLast[1] && p[pid::eqMf] == eqLast[2] && p[pid::eqHi] == eqLast[3]))
+            return;
+        eqLast[0] = p[pid::eqLo]; eqLast[1] = p[pid::eqMid]; eqLast[2] = p[pid::eqMf]; eqLast[3] = p[pid::eqHi];
+        const double twoPi = 6.283185307179586;
+        auto shelf = [&] (Biquad& b, double f, double gainDb, bool high)
+        {
+            const double A = std::pow (10.0, gainDb / 40.0), w = twoPi * std::min (f, 0.45 * sr) / sr;
+            const double cs = std::cos (w), al = std::sin (w) / 2.0 * std::sqrt (2.0), sa = 2.0 * std::sqrt (A) * al;
+            if (high)
+                b.set (A * ((A + 1) + (A - 1) * cs + sa), -2 * A * ((A - 1) + (A + 1) * cs), A * ((A + 1) + (A - 1) * cs - sa),
+                       (A + 1) - (A - 1) * cs + sa, 2 * ((A - 1) - (A + 1) * cs), (A + 1) - (A - 1) * cs - sa);
+            else
+                b.set (A * ((A + 1) - (A - 1) * cs + sa), 2 * A * ((A - 1) - (A + 1) * cs), A * ((A + 1) - (A - 1) * cs - sa),
+                       (A + 1) + (A - 1) * cs + sa, -2 * ((A - 1) + (A + 1) * cs), (A + 1) + (A - 1) * cs - sa);
+        };
+        shelf (eq[0], 150.0, p[pid::eqLo], false);
+        {
+            const double A = std::pow (10.0, p[pid::eqMid] / 40.0), w = twoPi * std::min ((double) p[pid::eqMf], 0.45 * sr) / sr;
+            const double cs = std::cos (w), al = std::sin (w) / (2.0 * 0.9);
+            eq[1].set (1 + al * A, -2 * cs, 1 - al * A, 1 + al / A, -2 * cs, 1 - al / A);
+        }
+        shelf (eq[2], 6000.0, p[pid::eqHi], true);
+    }
+
+    // Phaser
+    float phX[2][8] {}, phY[2][8] {}, phFb[2] {}, phA[2] {}, phPh = 0.0f;
+    int phStages = 4;
+    bool phOn = false;
+
+    void updatePhaser (float dt)
+    {
+        if (p[pid::fxPha] <= 0.5f)
+            return;
+        static constexpr float beats[9] { 0, 0.25f, 0.5f, 1, 2, 4, 8, 16, 32 };  // LFO の 1 周（四分音符いくつ分）
+        const int sync = std::clamp ((int) p[pid::phS], 0, 8);
+        const float rate = sync > 0 ? tempo / (60.0f * beats[sync]) : p[pid::phR];
+        phPh += rate * dt;
+        if (phPh >= 1.0f) phPh -= std::floor (phPh);
+        phStages = 4 + 2 * std::clamp ((int) p[pid::phSt], 0, 2);
+        for (int c = 0; c < 2; ++c)
+        {
+            const float lfo = 0.5f - 0.5f * std::cos (2.0f * pi * (phPh + 0.25f * (float) c));  // 0..1
+            const float fc = std::min (200.0f * std::exp2 (6.0f * p[pid::phD] * lfo), 0.4f * sr);
+            const float t = std::tan (pi * fc / sr);
+            phA[c] = (t - 1.0f) / (t + 1.0f);
+        }
+    }
     float hg = 0, hk = 1;  // high-pass coefficients (same for every voice)
 
     float rnd() { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return (float) rng * (2.0f / 4294967296.0f) - 1.0f; }
@@ -578,6 +687,8 @@ private:
             dLoCut = 1.0f - std::exp (-2.0f * pi * p[pid::dlc] / sr);
             wowDepth = p[pid::dwo];
         }
+        updateEq();
+        updatePhaser (dt);
         lph += p[pid::lr] * dt;
         bool wrapped = false;
         if (lph >= 1.0f) { lph -= 1.0f; wrapped = true; }

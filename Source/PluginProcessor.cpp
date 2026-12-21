@@ -89,6 +89,19 @@ const std::array<ParamDef, pid::NUM>& paramDefs()
         { "fxCho","Chorus On",       PD::Choice, 0, 1, 1, 1, "", offOn },
         { "fxDly","Delay On",        PD::Choice, 0, 1, 1, 1, "", offOn },
         { "fxRev","Reverb On",       PD::Choice, 0, 1, 1, 1, "", offOn },
+        // EQ とフェイザー（どちらも初期値はオフ）
+        { "eqLo", "EQ Low",          PD::Lin, -12, 12, 0, 0, "db", {} },       // 150 Hz の棚
+        { "eqMid","EQ Mid",          PD::Lin, -12, 12, 0, 0, "db", {} },       // 山 / 谷（Q 0.9）
+        { "eqMf", "EQ Mid Freq",     PD::Exp, 200, 8000, 1000, 0, "hz", {} },
+        { "eqHi", "EQ High",         PD::Lin, -12, 12, 0, 0, "db", {} },       // 6 kHz の棚
+        { "phSt", "Phaser Stages",   PD::Choice, 0, 2, 0, 1, "", { "4 Stage", "6 Stage", "8 Stage" } },
+        { "phS",  "Phaser Sync",     PD::Choice, 0, 8, 0, 1, "", { "Off", "1/16", "1/8", "1/4", "1/2", "1/1", "2/1", "4/1", "8/1" } },
+        { "phR",  "Phaser Rate",     PD::Exp, .05f, 10, .5f, 0, "hz", {} },
+        { "phD",  "Phaser Depth",    PD::Lin, 0, 1, .7f, 0, "pct", {} },
+        { "phF",  "Phaser Feedback", PD::Lin, 0, .9f, .3f, 0, "pct", {} },
+        { "phM",  "Phaser Mix",      PD::Lin, 0, 1, .5f, 0, "pct", {} },
+        { "fxEq", "EQ On",           PD::Choice, 0, 1, 0, 1, "", offOn },
+        { "fxPha","Phaser On",       PD::Choice, 0, 1, 0, 1, "", offOn },
         // アルペジエーター（あとから足した。古い .df8 では Off）
         { "arpOn",    "Arp On",       PD::Choice, 0, 1, 0, 1, "", offOn },
         { "arpMode",  "Arp Mode",     PD::Choice, 0, 5, 0, 1, "", { "Up", "Down", "Up/Down", "Played", "Random", "Chord" } },
@@ -140,6 +153,7 @@ static juce::String formatValue (const ParamDef& d, float v)
     if (u == "gate") return v >= df8::Arpeggiator::kTie ? juce::String ("Tie") : juce::String (juce::roundToInt (v * 100)) + "%";
     if (u == "oct") return (v > 0 ? "+" : "") + juce::String (juce::roundToInt (v)) + " oct";
     if (u == "len") return juce::String (juce::roundToInt (v)) + " steps";
+    if (u == "db") return (v > 0.05f ? "+" : "") + juce::String (std::abs (v) < 0.05f ? 0.0f : v, 1) + " dB";
     if (u == "bpm") return juce::String (juce::roundToInt (v)) + " BPM";
     if (u == "mo") return v < .17f ? "LP" : v < .42f ? "LP/N" : v < .58f ? "Notch" : v < .83f ? "N/HP" : "HP";
     return juce::String (juce::roundToInt (v * 100)) + "%";

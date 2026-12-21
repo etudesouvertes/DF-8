@@ -169,7 +169,8 @@ static const float defs[pid::NUM] = {
     0,2,.5f,.8f,0, 0,2,0,7,.5f,.6f,0, 0,1,-5,0,0,0,
     0,0,1400,.2f,.3f,.4f,.5f,.3f,0,20, .003f,.45f,.3f,.4f, .003f,.5f,.8f,.35f,.5f,
     0,0,0,0,0, 0,0,5,0,0,0,0,0, 0,.3f,0,.35f,.5f,2, 0,.1f,.35f,.35f,0, 1,2,0, .7f,
-    0,0,3291,20,0, 0,0,20, 1,1,1,1 };  // ディレイ・リバーブの追加分とエフェクトのオン / オフ
+    0,0,3291,20,0, 0,0,20, 1,1,1,1,
+    0,0,1000,0, 0,0,.5f,.7f,.3f,.5f, 0,0 };  // EQ・フェイザー（初期値はオフ）  // ディレイ・リバーブの追加分とエフェクトのオン / オフ
 
 struct Case { const char* name; std::initializer_list<std::pair<int, float>> v; };
 
@@ -197,6 +198,10 @@ int main()
         { "hall pre-delay tone locut", { {rvt,2},{rvd,10},{rvm,1},{rvp,.25f},{rvn,1},{rvl,1000} } },
         { "spring pre-delay dark", { {rvt,0},{rvd,10},{rvm,1},{rvp,.1f},{rvn,-1} } },
         { "plate pre-delay bright", { {rvt,1},{rvd,10},{rvm,1},{rvp,.05f},{rvn,1},{dmx,1},{dfb,.95f} } },
+        { "eq +12 / -12 / +12", { {fxEq,1},{eqLo,12},{eqMid,-12},{eqMf,300},{eqHi,12} } },
+        { "eq boost everything", { {fxEq,1},{eqLo,12},{eqMid,12},{eqMf,3000},{eqHi,12},{drv,1} } },
+        { "phaser 8 stage fb .9", { {fxPha,1},{phSt,2},{phF,.9f},{phD,1},{phM,1},{phR,10} } },
+        { "phaser 4 stage sync", { {fxPha,1},{phS,3},{phD,.5f},{phM,.5f},{cho,4} } },
         { "all effects off", { {fxDrv,0},{fxCho,0},{fxDly,0},{fxRev,0},{drv,1},{cho,3},{dmx,1},{rvm,1} } },
     };
     const double sr = 48000;
