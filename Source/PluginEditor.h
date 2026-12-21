@@ -4,6 +4,7 @@
 #include "VoiceSaveDialog.h"
 #include "VoiceConfirmDialog.h"
 #include "ScopeView.h"
+#include "ArpView.h"
 
 class DF8Look : public juce::LookAndFeel_V4
 {
@@ -48,6 +49,10 @@ public:
     void setScopeShown (bool shown);
     bool isScopeShown() const { return scopePage.isVisible(); }
     ScopeView& getScopePage() { return scopePage; }  // 確認用ツール向け
+    // Arp のページ。Library と同じ場所（つまみの上の 3 段）に開く。Library・Scope とはどれか 1 つだけ
+    void setArpShown (bool shown);
+    bool isArpShown() const { return arpPage.isVisible(); }
+    ArpView& getArpPage() { return arpPage; }  // 確認用ツール向け
     void saveVoice();     // 上書き保存。ファイルがない・Factory の音色なら Save As
     void saveVoiceAs();
     void openVoiceFile(); // ファイルを選ぶ画面
@@ -89,7 +94,7 @@ private:
         std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> cAtt;
     };
     struct Section { juce::String title; std::vector<int> params; juce::Rectangle<int> bounds; };
-    static constexpr int kLibrarySections = 8;  // Library のページでは、上の 3 段（VOICE の段より前）を覆う。Scope のページは全部の段
+    static constexpr int kLibrarySections = 8;  // Library・Arp のページでは、上の 3 段（VOICE の段より前）を覆う。Scope のページは全部の段
     void updatePageCover();  // ページで覆う段のつまみを隠す・戻す
 
     void timerCallback() override;
@@ -113,10 +118,12 @@ private:
     std::vector<std::unique_ptr<Control>> controls;
     juce::Label voiceNameLabel;
     juce::TextButton libraryButton { "Library" }, openButton { "Open" }, saveButton { "Save" }, saveAsButton { "Save As" },
-        initButton { "Init" }, undoButton { "Undo" }, redoButton { "Redo" }, scopeButton { "Scope" },
+        initButton { "Init" }, undoButton { "Undo" }, redoButton { "Redo" }, scopeButton { "Scope" }, arpButton { "Arp" },
         randomButton { "Random" }, panicButton { "Panic" }, miniKeyboardButton { "Mini Keyboard" }, miniScopeButton { "Mini Scope" };
     ScopeView miniScope;
     ScopeView scopePage;
+    ArpView arpPage;
+    bool shownArpOn = false;
     juce::Rectangle<int> pageArea, scopeArea;  // Library・Scope のページの場所
     juce::MidiKeyboardComponent keyboard;
     juce::Rectangle<int> ledArea, statusArea;

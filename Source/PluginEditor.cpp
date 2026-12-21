@@ -105,7 +105,7 @@ juce::Label* DF8Look::createSliderTextBox (juce::Slider& s)
 
 //==============================================================================
 DF8Editor::DF8Editor (DF8Processor& p)
-    : AudioProcessorEditor (&p), proc (p), miniScope (p.scopeTap, true), scopePage (p.scopeTap),
+    : AudioProcessorEditor (&p), proc (p), miniScope (p.scopeTap, true), scopePage (p.scopeTap), arpPage (p),
       keyboard (p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard)
 {
     setLookAndFeel (&look);
@@ -203,6 +203,11 @@ DF8Editor::DF8Editor (DF8Processor& p)
     scopeButton.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
     scopeButton.setTooltip ("Show the waveform and spectrum large, in 2D or 3D (the last 3 seconds)");
     scopeButton.onClick = [this] { setScopeShown (scopeButton.getToggleState()); };
+    arpButton.setClickingTogglesState (true);
+    arpButton.setColour (juce::TextButton::buttonOnColourId, col::ink);
+    arpButton.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
+    arpButton.setTooltip ("Edit the arpeggiator (the text turns red while it is on)");
+    arpButton.onClick = [this] { setArpShown (arpButton.getToggleState()); };
     openButton.setTooltip ("Open a voice file (.df8)");
     openButton.onClick = [this] { openVoiceFile(); };
     saveButton.setTooltip ("Save the voice to its file");
@@ -217,7 +222,11 @@ DF8Editor::DF8Editor (DF8Processor& p)
     redoButton.onClick = [this] { undoOrRedo (true); };
     randomButton.setTooltip ("Make a random voice");
     randomButton.onClick = [this] { proc.randomise(); };
-    panicButton.onClick = [this] { proc.keyboardState.allNotesOff (0); };
+    panicButton.onClick = [this]
+    {
+        proc.keyboardState.allNotesOff (0);
+        proc.arpPanic = true;  // Latch で残したアルペジオも止める
+    };
     panicButton.setColour (juce::TextButton::buttonColourId, col::red);
     panicButton.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
     miniKeyboardButton.setColour (juce::TextButton::buttonOnColourId, col::ink);
@@ -230,13 +239,14 @@ DF8Editor::DF8Editor (DF8Processor& p)
     miniScopeButton.setTooltip ("Always show the waveform and spectrum at the bottom");
     miniScopeButton.setToggleState (proc.miniScopeShown.load(), juce::dontSendNotification);
     miniScopeButton.onClick = [this] { setMiniScopeShown (! proc.miniScopeShown.load()); };
-    for (auto* b : { &libraryButton, &openButton, &saveButton, &saveAsButton, &initButton, &undoButton, &redoButton, &randomButton, &panicButton, &miniKeyboardButton, &miniScopeButton, &scopeButton })
+    for (auto* b : { &libraryButton, &openButton, &saveButton, &saveAsButton, &initButton, &undoButton, &redoButton, &randomButton, &panicButton, &miniKeyboardButton, &miniScopeButton, &scopeButton, &arpButton })
     {
         b->setWantsKeyboardFocus (false);
         content.addAndMakeVisible (*b);
     }
     content.addChildComponent (miniScope);
     content.addChildComponent (scopePage);
+    content.addChildComponent (arpPage);
     scopePage.setView3D (proc.scope3D.load());
     scopePage.onViewChanged = [this] (bool on) { proc.scope3D = on; };
     miniScope.setVisible (proc.miniScopeShown.load());
@@ -338,6 +348,8 @@ DF8Editor::DF8Editor (DF8Processor& p)
     setLibraryShown (proc.libraryShown.load());
     if (proc.scopeShown.load())
         setScopeShown (true);
+    if (proc.arpShown.load())
+        setArpShown (true);
     updateVoiceLabel();
     startTimerHz (20);
 }
@@ -432,6 +444,14 @@ void DF8Editor::timerCallback()
     if (proc.scope3D.load() != scopePage.isView3D())  // プロジェクトを読み込んだとき
         scopePage.setView3D (proc.scope3D.load());
 
+    // Arp のボタン: アルペジエーターを入れている間は字を赤く（ページを閉じていても分かるように）
+    if (const bool arpOn = proc.apvts.getRawParameterValue ("arpOn")->load() > 0.5f; arpOn != shownArpOn)
+    {
+        shownArpOn = arpOn;
+        arpButton.setColour (juce::TextButton::textColourOffId, arpOn ? col::red : col::ink);
+        arpButton.setColour (juce::TextButton::buttonOnColourId, arpOn ? col::red : col::ink);
+    }
+
     // 音色名と「*」（読み込み・保存・編集・元に戻す、DAW のプログラムの切り替えで変わる）
     if (proc.getVoiceVersion() != shownVoiceVersion || proc.isVoiceModified() != shownVoiceModified)
         updateVoiceLabel();
@@ -485,7 +505,9 @@ void DF8Editor::updateVoiceLabel()
 void DF8Editor::setLibraryShown (bool shown)
 {
     if (shown && scopePage.isVisible())
-        setScopeShown (false);  // ページはどちらか一方
+        setScopeShown (false);  // ページはどれか 1 つ
+    if (shown && arpPage.isVisible())
+        setArpShown (false);
     proc.libraryShown = shown;
     libraryButton.setToggleState (shown, juce::dontSendNotification);
     if (! shown)
@@ -498,6 +520,8 @@ void DF8Editor::setScopeShown (bool shown)
 {
     if (shown && library.isVisible())
         setLibraryShown (false);
+    if (shown && arpPage.isVisible())
+        setArpShown (false);
     proc.scopeShown = shown;
     scopeButton.setToggleState (shown, juce::dontSendNotification);
     scopePage.setVisible (shown);
@@ -507,9 +531,21 @@ void DF8Editor::setScopeShown (bool shown)
     updatePageCover();
 }
 
+void DF8Editor::setArpShown (bool shown)
+{
+    if (shown && library.isVisible())
+        setLibraryShown (false);
+    if (shown && scopePage.isVisible())
+        setScopeShown (false);
+    proc.arpShown = shown;
+    arpButton.setToggleState (shown, juce::dontSendNotification);
+    arpPage.setVisible (shown);
+    updatePageCover();
+}
+
 void DF8Editor::updatePageCover()
 {
-    const int covered = scopePage.isVisible() ? (int) sections.size() : library.isVisible() ? kLibrarySections : 0;
+    const int covered = scopePage.isVisible() ? (int) sections.size() : (library.isVisible() || arpPage.isVisible()) ? kLibrarySections : 0;
     for (auto& c : controls)
     {
         const bool visible = c->section >= covered;
@@ -722,7 +758,7 @@ void DF8Editor::paintContent (juce::Graphics& g)
 
     for (size_t si = 0; si < sections.size(); ++si)
     {
-        if ((library.isVisible() && si < (size_t) kLibrarySections) || scopePage.isVisible())
+        if (((library.isVisible() || arpPage.isVisible()) && si < (size_t) kLibrarySections) || scopePage.isVisible())
             continue;  // ページで覆う
         const auto& s = sections[si];
         const auto b = s.bounds.toFloat();
@@ -768,9 +804,10 @@ void DF8Editor::layoutContent()
     // header: 上の段 = 音色名・Library・Undo / Redo、下の段 = 音色ファイルの操作・Random・Panic・拡大率・発音中のボイス
     statusArea = { M + 2, M + 34, 276, 30 };
     const int y1 = M, y2 = M + 34;
-    voiceNameLabel.setBounds (300, y1, 340, 30);
-    libraryButton.setBounds (646, y1 + 1, 84, 28);
-    scopeButton.setBounds (734, y1 + 1, 70, 28);
+    voiceNameLabel.setBounds (300, y1, 300, 30);
+    libraryButton.setBounds (606, y1 + 1, 76, 28);
+    scopeButton.setBounds (686, y1 + 1, 62, 28);
+    arpButton.setBounds (752, y1 + 1, 54, 28);
     undoButton.setBounds (812, y1 + 1, 56, 28);
     redoButton.setBounds (872, y1 + 1, 56, 28);
     // 右端: 画面下の帯の出し入れ（AD-6・BZ-16 と同じく右上に）
@@ -793,6 +830,7 @@ void DF8Editor::layoutContent()
     // Library のページ: 上の 3 段の場所。下の段（VOICE・OUTPUT・REVERB と鍵盤）は残して、選んだ音色をすぐ弾けるように
     pageArea = { M, M + HEAD + GAP, W - 2 * M, 3 * ROW + 2 * GAP };
     library.setBounds (pageArea);
+    arpPage.setBounds (pageArea);
     // Scope のページ: つまみの 4 段と、Mini Scope を出しているならその帯まで
     scopeArea = { M, M + HEAD + GAP, W - 2 * M, 4 * ROW + 3 * GAP + (proc.miniScopeShown.load() ? kMiniScopeH : 0) };
     scopePage.setBounds (scopeArea.reduced (10, 6));

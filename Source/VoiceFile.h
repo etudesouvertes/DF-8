@@ -52,7 +52,8 @@ inline bool isAddedLater (const juce::String& paramId)
         "ldl", "la",            // LFO のディレイ、LFO → 音量（トレモロ）
         "hpf",                  // ハイパスフィルター
     };
-    return later.contains (paramId);
+    return later.contains (paramId)
+        || paramId.startsWith ("arp");  // アルペジエーター
 }
 
 // 確認用ツールで別のフォルダーを使うとき

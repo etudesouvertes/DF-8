@@ -3,6 +3,8 @@
 // Parameter indices shared by the DSP engine and the plugin wrapper.
 namespace pid
 {
+inline constexpr int kArpSteps = 32;  // アルペジエーターの拍の数（最大）
+
 enum Id
 {
     o1w, o1o, o1pw, o1l, sub,
@@ -15,6 +17,12 @@ enum Id
     lw, lwh, lr, lp, lf, lpw, ldl, la,
     vm, ud, gl, vin, spr, pb,
     cho, drv, dt, dfb, dmx, rvt, rvd, rvm, vol,
-    NUM
+    arpOn, arpMode, arpOct, arpRate, arpLen, arpSwing, arpLatch, arpBpm,
+    arpStep,  // ここから拍ごとの値: Velocity ×32、Gate ×32、Octave ×32、Play ×32（arpStepId で番号を出す）
+    NUM = arpStep + 4 * kArpSteps
 };
+
+// 拍ごとの値の種類
+enum ArpLane { laneVel, laneGate, laneOct, lanePlay, kArpLanes };
+inline constexpr int arpStepId (int lane, int step) { return arpStep + lane * kArpSteps + step; }
 }

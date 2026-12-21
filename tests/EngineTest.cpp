@@ -1,7 +1,169 @@
 // Offline engine check: renders each filter model and voice mode, reports peak/RMS/NaN and CPU speed.
 #include "../Source/SynthEngine.h"
+#include "../Source/Arpeggiator.h"
 #include <chrono>
 #include <cstdio>
+#include <vector>
+
+// アルペジエーター: 決めた時刻に決めた音を鳴らす・止めるか
+struct ArpEv { long t; bool on; int n; };
+
+struct ArpRun
+{
+    df8::Arpeggiator arp;
+    df8::Arpeggiator::Settings s;
+    std::vector<ArpEv> ev;
+    long now = 0;
+    ArpRun() { arp.prepare (48000.0); s.bpm = 120.0; s.stepBeats = 0.25; }  // 1 拍 = 6000 サンプル
+    void run (long len, double ppq = std::numeric_limits<double>::quiet_NaN(), int blk = 256)
+    {
+        for (long done = 0; done < len;)
+        {
+            const int n = (int) std::min<long> (blk, len - done);
+            const double p = std::isfinite (ppq) ? ppq + (double) (now - start) / 48000.0 * 2.0 : ppq;  // 120 BPM
+            arp.beginBlock (s, p);
+            const long base = now;
+            arp.advance (n, [&] (int off, bool on, int note, float) { ev.push_back ({ base + off, on, note }); });
+            now += n;
+            done += n;
+        }
+    }
+    long start = 0;
+    std::vector<int> ons() const { std::vector<int> v; for (auto& e : ev) if (e.on) v.push_back (e.n); return v; }
+    std::vector<long> onTimes() const { std::vector<long> v; for (auto& e : ev) if (e.on) v.push_back (e.t); return v; }
+};
+
+static void arpDump (const ArpRun& r)
+{
+    for (auto& e : r.ev) std::printf ("  %ld %s %d\n", e.t, e.on ? "on" : "off", e.n);
+}
+
+static bool arpCheck (const char* name, bool pass)
+{
+    std::printf ("arp: %-40s %s\n", name, pass ? "ok" : "FAIL");
+    return pass;
+}
+
+static bool arpTests()
+{
+    using A = df8::Arpeggiator;
+    bool ok = true;
+    {
+        ArpRun r;
+        r.run (100);
+        for (int n : { 64, 60, 67 }) r.arp.keyDown (n, 1.0f);
+        r.ev.clear();
+        r.run (6000 * 6);
+        ok &= arpCheck ("Up order", r.ons() == std::vector<int> { 60, 64, 67, 60, 64, 67 });
+        ok &= arpCheck ("Steps every 6000 samples from the key", r.onTimes() == std::vector<long> { 100, 6100, 12100, 18100, 24100, 30100 });
+        bool gate = r.ev.size() >= 2 && ! r.ev[1].on && r.ev[1].n == 60 && r.ev[1].t == 3100;
+        ok &= arpCheck ("Gate 50% stops after half a step", gate);
+        for (int n : { 60, 64, 67 }) r.arp.keyUp (n);
+        r.ev.clear();
+        r.run (12000);
+        ok &= arpCheck ("Stops when the keys are released", r.ons().empty());
+        r.arp.keyDown (62, 1.0f);  // 押し直したら、すぐ鳴る（前に止まった拍から数え続けない）
+        r.ev.clear();
+        r.run (6000 * 2);
+        const long again = r.now - 6000 * 2;
+        ok &= arpCheck ("Starts again at once when pressed again", r.onTimes() == std::vector<long> { again, again + 6000 });
+    }
+    {
+        ArpRun r;
+        r.s.octaves = 2;
+        r.arp.beginBlock (r.s, std::numeric_limits<double>::quiet_NaN());
+        for (int n : { 60, 64, 67 }) r.arp.keyDown (n, 1.0f);
+        r.run (6000 * 7);
+        ok &= arpCheck ("Two octaves", r.ons() == std::vector<int> { 60, 64, 67, 72, 76, 79, 60 });
+    }
+    {
+        ArpRun r;
+        r.s.mode = A::UpDown;
+        for (int n : { 60, 64, 67 }) r.arp.keyDown (n, 1.0f);
+        r.run (6000 * 6);
+        ok &= arpCheck ("Up/Down", r.ons() == std::vector<int> { 60, 64, 67, 64, 60, 64 });
+        ArpRun d;
+        d.s.mode = A::Played;
+        for (int n : { 67, 60, 64 }) d.arp.keyDown (n, 1.0f);
+        d.run (6000 * 3);
+        ok &= arpCheck ("Played order", d.ons() == std::vector<int> { 67, 60, 64 });
+        if (d.ons() != std::vector<int> { 67, 60, 64 }) arpDump (d);
+    }
+    {
+        ArpRun r;
+        r.s.length = 3;
+        r.s.steps[1].play = false;
+        r.s.steps[2].oct = 1;
+        for (int n : { 60, 64, 67 }) r.arp.keyDown (n, 1.0f);
+        r.run (6000 * 6);
+        ok &= arpCheck ("Length 3 with a rest and an octave", r.ons() == std::vector<int> { 60, 76, 67, 72 }
+                                                                && r.onTimes() == std::vector<long> { 0, 12000, 18000, 30000 });
+    }
+    {
+        ArpRun r;
+        r.s.steps[0].gate = 1.0f;  // Tie
+        for (int n : { 60, 64 }) r.arp.keyDown (n, 1.0f);
+        r.run (6000 + 10);
+        // 6000 で 64 を鳴らしてから 60 を止める（レガート）
+        bool legato = false;
+        for (size_t i = 0; i + 1 < r.ev.size(); ++i)
+            if (r.ev[i].on && r.ev[i].n == 64 && r.ev[i].t == 6000 && ! r.ev[i + 1].on && r.ev[i + 1].n == 60 && r.ev[i + 1].t == 6000)
+                legato = true;
+        ok &= arpCheck ("Tie: next note before the old one stops", legato);
+    }
+    {
+        ArpRun r;
+        r.s.latch = true;
+        r.arp.beginBlock (r.s, std::numeric_limits<double>::quiet_NaN());
+        for (int n : { 60, 64 }) r.arp.keyDown (n, 1.0f);
+        r.run (3000);
+        for (int n : { 60, 64 }) r.arp.keyUp (n);
+        r.ev.clear();
+        r.run (12000);
+        ok &= arpCheck ("Latch keeps playing", r.ons() == std::vector<int> { 64, 60 });
+        r.arp.keyDown (48, 1.0f);
+        r.ev.clear();
+        r.run (12000);
+        ok &= arpCheck ("Latch: a new key replaces the chord", r.ons() == std::vector<int> { 48, 48 });
+    }
+    {
+        ArpRun r;  // DAW の再生中: 拍の位置に合わせる（ppq 0.1 = 0.4 拍目 → 次の拍は 3600 サンプル後）
+        r.arp.beginBlock (r.s, 0.1);
+        for (int n : { 60 }) r.arp.keyDown (n, 1.0f);
+        r.run (6000 * 2, 0.1, 400);
+        ok &= arpCheck ("Host sync: waits for the next step", r.onTimes() == std::vector<long> { 3600, 9600 });
+        if (r.onTimes() != std::vector<long> { 3600, 9600 }) arpDump (r);
+    }
+    {
+        ArpRun r;
+        r.s.swing = 1.0f;  // 裏の拍を半拍遅らせる
+        r.arp.keyDown (60, 1.0f);
+        r.run (6000 * 3);
+        ok &= arpCheck ("Swing delays every second step", r.onTimes() == std::vector<long> { 0, 9000, 12000 });
+    }
+    {
+        // 鳴らした音は全部止まる（ブロックの大きさが違っても）
+        ArpRun r;
+        r.s.mode = A::Random;
+        r.s.octaves = 3;
+        for (int k = 0; k < A::kSteps; ++k) r.s.steps[k].gate = k % 5 == 0 ? 1.0f : 0.1f + 0.03f * (float) k;
+        r.s.length = 7;
+        for (int n : { 50, 57, 62, 65 }) r.arp.keyDown (n, 0.8f);
+        r.run (48000 * 2, std::numeric_limits<double>::quiet_NaN(), 97);
+        for (int n : { 50, 57, 62, 65 }) r.arp.keyUp (n);
+        r.run (48000);
+        int balance[128] {};
+        bool good = true;
+        for (auto& e : r.ev)
+        {
+            balance[e.n] += e.on ? 1 : -1;
+            good &= balance[e.n] >= 0 && balance[e.n] <= 1;
+        }
+        for (int b : balance) good &= b == 0;
+        ok &= arpCheck ("Every note is released exactly once", good && r.ev.size() > 20);
+    }
+    return ok;
+}
 
 static const float defs[pid::NUM] = {
     0,2,.5f,.8f,0, 0,2,0,7,.5f,.6f,0, 0,1,-5,0,0,0,
@@ -64,5 +226,6 @@ int main()
         std::printf ("%-28s peak %.3f  rms %.3f  nan %ld  %s\n", c.name, peak, rms, nan, pass ? "ok" : "FAIL");
     }
     std::printf ("8 voices, 2x oversampled: %.1fx realtime on one core\n", renderedSec / totalSec);
+    ok &= arpTests();
     return ok ? 0 : 1;
 }

@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "SynthEngine.h"
+#include "Arpeggiator.h"
 #include "VoiceFile.h"
 #include "AudioTap.h"
 
@@ -85,8 +86,15 @@ public:
     std::atomic<bool> miniKeyboardShown { true };
     bool defaultMiniKeyboardShown() const { return wrapperType != wrapperType_VST3; }  // DAW では最初は隠す（BZ-16 と同じ）
     std::atomic<bool> miniScopeShown { true };
+    std::atomic<bool> arpShown { false };    // Arp のページを開いているか（画面を作り直しても戻す。保存はしない）
     std::atomic<bool> scopeShown { false };  // Scope のページを開いているか（画面を作り直しても戻す。保存はしない）
     std::atomic<bool> scope3D { false };     // Scope のページを 3D で見るか。プロジェクトに保存する  // 画面下の波形とスペクトル（Mini Scope）を出すか。プロジェクトに保存する
+
+    // アルペジエーター（画面の表示用）
+    std::atomic<int> arpStepShown { -1 };     // 今鳴らしている拍（0〜31）。止まっていれば -1
+    std::atomic<float> arpHostBpm { 0.0f };   // DAW のテンポ（分からなければ 0。そのときは Arp Tempo を使う）
+    std::atomic<bool> arpPanic { false };     // Panic: Latch で残した和音も止める
+    void resetArpSteps();                     // 拍の値を全部初期値に（元に戻すは 1 回分）
 
     static constexpr const char* kStartupVoice = "SEM Brass.df8";  // 起動したときの音色（同梱の音色のファイル名）
 
@@ -95,7 +103,12 @@ private:
     std::array<std::atomic<float>*, pid::NUM> raw {};
     juce::AudioBuffer<float> temp;
 
-    void handleMidi (const juce::MidiMessage& m);
+    void handleMidi (const juce::MidiMessage& m, bool arpOn);
+
+    df8::Arpeggiator arp;
+    df8::Arpeggiator::Settings arpSettings;
+    bool arpWasOn = false;
+    void readArpSettings();
     void setParam (int index, float value);
     void randomiseValues();
 

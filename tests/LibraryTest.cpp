@@ -1,3 +1,4 @@
+#include <typeinfo>
 // 音色のライブラリーの検査（DF8LibraryTest）。
 // 一時フォルダーだけを使い、本物の Documents\Etudes ouvertes\DF-8 と settings.json には書き込まない。
 // 使い方: DF8LibraryTest [作業フォルダー]（省略すると一時フォルダー）。全部通れば終了コード 0
@@ -519,7 +520,56 @@ void editorTest (const juce::File& root)
         shot (ed, "scope_3d");
         sp.setView3D (false);
     }
+    // Arp のページ: Library と同じ場所（つまみの上の 3 段）に開き、ページはどれか 1 つ
+    ed.setArpShown (true);
+    check ("Arp page opens, closes the Scope page and brings the Mini Scope back",
+           ed.isArpShown() && ! ed.isScopeShown() && p.arpShown.load() && ed.getMiniScope().isVisible());
+    {
+        std::vector<float> before;
+        for (auto* prm : p.getParameters()) before.push_back (prm->getValue());
+        auto set = [&p] (int index, float value)
+        {
+            auto* prm = p.apvts.getParameter (paramDefs()[(size_t) index].id);
+            prm->setValueNotifyingHost (prm->convertTo0to1 (value));
+        };
+        set (pid::arpOn, 1);
+        set (pid::arpMode, 2);
+        set (pid::arpLen, 12);
+        set (pid::arpSwing, 0.3f);
+        for (int k = 0; k < pid::kArpSteps; ++k)
+        {
+            set (pid::arpStepId (pid::laneVel, k), k % 4 == 0 ? 1.0f : 0.45f + 0.04f * (float) (k % 7));
+            set (pid::arpStepId (pid::laneGate, k), k == 5 ? 1.0f : 0.2f + 0.1f * (float) (k % 6));
+            set (pid::arpStepId (pid::laneOct, k), k == 3 ? 1.0f : k == 10 ? -1.0f : k == 7 ? 2.0f : 0.0f);
+            set (pid::arpStepId (pid::lanePlay, k), k == 6 || k == 9 ? 0.0f : 1.0f);
+        }
+        {
+            // ページの部品をクリックしても、PC キーボードで弾く鍵盤からキー入力を取らない
+            // （クリックした部品が受けないと、JUCE はページの中で入力を受けられる部品を探して渡す）
+            auto& page = ed.getArpPage();
+            auto traverser = page.createKeyboardFocusTraverser();
+            auto* taker = traverser != nullptr ? traverser->getDefaultComponent (&page) : nullptr;
+            check ("Clicking the Arp page does not move the keyboard focus away from the Mini Keyboard", taker == nullptr,
+                   taker != nullptr ? juce::String (typeid (*taker).name()) + " in " + typeid (*taker->getParentComponent()).name() : juce::String());
+        }
+        p.arpStepShown = 4;
+        ed.getArpPage().refreshForTest();
+        check ("Arp page covers the top three rows (like Library)",
+               ed.getArpPage().getBounds().getBottom() < 4 * 118 + 64 && ed.getArpPage().getY() < 118 + 64,
+               ed.getArpPage().getBounds().toString());
+        shot (ed, "arp");
+        const int undoBefore = p.getHistoryVersion();
+        p.resetArpSteps();
+        bool reset = true;
+        for (int i = pid::arpStep; i < pid::NUM; ++i)
+            reset &= p.getParameters()[i]->getValue() == p.getParameters()[i]->getDefaultValue();
+        check ("Reset Steps sets every step back, as one undo step", reset && p.getHistoryVersion() != undoBefore && p.undo()
+               && p.getParameters()[pid::arpStepId (pid::laneOct, 3)]->getValue() != p.getParameters()[pid::arpStepId (pid::laneOct, 3)]->getDefaultValue());
+        p.arpStepShown = -1;
+        for (size_t i = 0; i < before.size(); ++i) p.getParameters()[(int) i]->setValueNotifyingHost (before[i]);
+    }
     ed.setLibraryShown (true);
+    check ("Opening Library closes the Arp page", ! ed.isArpShown() && ! p.arpShown.load());
     check ("Opening Library closes the Scope page and brings the Mini Scope back",
            ed.isLibraryShown() && ! ed.isScopeShown() && ! p.scopeShown.load() && ed.getMiniScope().isVisible());
     ed.setLibraryShown (false);
@@ -644,6 +694,125 @@ void editorTest (const juce::File& root)
 }
 } // namespace
 
+// アルペジエーターを切ったあと、鍵盤でじかに弾けるか（本物の processBlock で鳴らす）
+void arpOffTest()
+{
+    std::cout << "\n== Arpeggiator on / off ==\n";
+    struct Scenario { const char* name; std::function<void (DF8Processor&, std::function<void (int)>, std::function<void (juce::MidiMessage)>)> run; };
+    auto press = [] (int n) { return juce::MidiMessage::noteOn (1, n, (juce::uint8) 100); };
+    auto release = [] (int n) { return juce::MidiMessage::noteOff (1, n); };
+    const Scenario scenarios[] = {
+        { "released, then off", [&] (DF8Processor& p, auto render, auto send)
+          { for (int n : { 60, 64, 67 }) send (press (n)); render (24000); for (int n : { 60, 64, 67 }) send (release (n)); render (2000); turn (p, "arpOn", 0); render (4000); } },
+        { "off while notes are sounding", [&] (DF8Processor& p, auto render, auto send)
+          { for (int n : { 60, 64, 67 }) send (press (n)); render (24100); turn (p, "arpOn", 0); render (100); for (int n : { 60, 64, 67 }) send (release (n)); render (4000); } },
+        { "off while keys are held", [&] (DF8Processor& p, auto render, auto send)
+          { for (int n : { 60, 64 }) send (press (n)); render (20000); turn (p, "arpOn", 0); render (4000); for (int n : { 60, 64 }) send (release (n)); render (4000); } },
+        { "latch, then off", [&] (DF8Processor& p, auto render, auto send)
+          { turn (p, "arpLatch", 1); for (int n : { 60, 64 }) send (press (n)); render (6000); for (int n : { 60, 64 }) send (release (n)); render (20000); turn (p, "arpOn", 0); render (4000); } },
+        { "tie steps, then off", [&] (DF8Processor& p, auto render, auto send)
+          { for (int k = 1; k <= 32; ++k) turn (p, ("arpG" + juce::String (k)).toRawUTF8(), 1.0f);
+            for (int n : { 60, 64 }) send (press (n)); render (20000); turn (p, "arpOn", 0); render (100); for (int n : { 60, 64 }) send (release (n)); render (4000); } },
+        { "pedal, then off", [&] (DF8Processor& p, auto render, auto send)
+          { send (juce::MidiMessage::controllerEvent (1, 64, 127)); send (press (60)); render (3000); send (release (60)); render (20000);
+            turn (p, "arpOn", 0); render (4000); send (juce::MidiMessage::controllerEvent (1, 64, 0)); render (4000); } },
+        { "mono, then off", [&] (DF8Processor& p, auto render, auto send)
+          { turn (p, "vm", 2); for (int n : { 60, 64, 67 }) send (press (n)); render (24100); turn (p, "arpOn", 0); render (100); for (int n : { 60, 64, 67 }) send (release (n)); render (4000); } },
+        { "unison, then off", [&] (DF8Processor& p, auto render, auto send)
+          { turn (p, "vm", 1); for (int n : { 60, 64, 67 }) send (press (n)); render (24100); turn (p, "arpOn", 0); render (100); for (int n : { 60, 64, 67 }) send (release (n)); render (4000); } },
+    };
+    for (const auto& sc : scenarios)
+    {
+        DF8Processor p;
+        p.prepareToPlay (48000.0, 256);
+        juce::AudioBuffer<float> buf (2, 256);
+        juce::MidiBuffer pending;
+        double sumSq = 0.0;
+        long counted = 0;
+        auto render = [&] (int samples)
+        {
+            for (int done = 0; done < samples; done += 256)
+            {
+                buf.clear();
+                juce::MidiBuffer m;
+                m.swapWith (pending);
+                p.processBlock (buf, m);
+                for (int i = 0; i < 256; ++i) { sumSq += buf.getSample (0, i) * buf.getSample (0, i); ++counted; }
+            }
+        };
+        auto send = [&] (juce::MidiMessage msg) { pending.addEvent (msg, 0); };
+        p.initVoice();  // 残響・ディレイなし
+        turn (p, "aa", 0.001f);
+        turn (p, "ar", 0.01f);
+        turn (p, "arpOn", 1);
+        sc.run (p, render, send);
+        render (24000);  // 鳴り終わるまで
+        sumSq = 0.0; counted = 0;
+        render (4096);
+        const double silence = std::sqrt (sumSq / (double) juce::jmax (1L, counted));
+        send (press (72));
+        sumSq = 0.0; counted = 0;
+        render (12000);
+        const double rms = std::sqrt (sumSq / (double) juce::jmax (1L, counted));
+        send (release (72));
+        render (12000);
+        sumSq = 0.0; counted = 0;
+        render (4096);
+        const double after = std::sqrt (sumSq / (double) juce::jmax (1L, counted));
+        check (juce::String ("Arp off (") + sc.name + "): silent before, a key sounds, silent after",
+               silence < 0.001 && rms > 0.01 && after < 0.001,
+               "before " + juce::String (silence, 5) + ", key " + juce::String (rms, 4) + ", after " + juce::String (after, 5));
+    }
+}
+
+// 画面の On ボタンで切り替え、画面下の鍵盤（MidiKeyboardState）で弾く。起動したときの音色のまま
+void arpOffWithEditorTest()
+{
+    std::cout << "\n== Arpeggiator on / off from the screen ==\n";
+    DF8Processor p;
+    p.prepareToPlay (48000.0, 256);
+    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditorIfNeeded());
+    auto& ed = dynamic_cast<DF8Editor&> (*editor);
+    ed.setArpShown (true);
+    juce::AudioBuffer<float> buf (2, 256);
+    double sumSq = 0.0;
+    long counted = 0;
+    auto render = [&] (int samples)
+    {
+        for (int done = 0; done < samples; done += 256)
+        {
+            buf.clear();
+            juce::MidiBuffer m;
+            p.processBlock (buf, m);
+            for (int i = 0; i < 256; ++i) { sumSq += buf.getSample (0, i) * buf.getSample (0, i); ++counted; }
+        }
+    };
+    auto rmsOf = [&] (int samples) { sumSq = 0.0; counted = 0; render (samples); return std::sqrt (sumSq / (double) juce::jmax (1L, counted)); };
+    auto click = [&] (int note, int holdSamples) { p.keyboardState.noteOn (1, note, 0.8f); const double r = rmsOf (holdSamples); p.keyboardState.noteOff (1, note, 0.0f); return r; };
+    auto& onButton = ed.getArpPage().getOnButton();
+
+    const double before = click (60, 12000);
+    render (48000 * 4);
+    for (int round = 1; round <= 3; ++round)
+    {
+        onButton.setToggleState (true, juce::sendNotificationSync);
+        const bool on = p.apvts.getRawParameterValue ("arpOn")->load() > 0.5f;
+        const double arpRms = click (60, 24000);
+        render (48000 * 4);
+        onButton.setToggleState (false, juce::sendNotificationSync);
+        const bool off = p.apvts.getRawParameterValue ("arpOn")->load() < 0.5f;
+        render (2048);
+        const double after = click (64, 12000);
+        render (48000 * 4);
+        check ("Round " + juce::String (round) + ": On button turns the arp on and off, and the keyboard sounds afterwards",
+               on && off && arpRms > 0.01 && after > before * 0.3,
+               "on " + juce::String ((int) on) + " off " + juce::String ((int) off) + ", before " + juce::String (before, 4)
+                   + ", arp " + juce::String (arpRms, 4) + ", after " + juce::String (after, 4));
+    }
+    p.editorBeingDeleted (editor.get());
+    editor.reset();
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
@@ -662,6 +831,8 @@ int main (int argc, char** argv)
     libraryTest (work.getChildFile ("Library"));
     factoryTest (work.getChildFile ("Factory"));
     editorTest (work.getChildFile ("Editor"));
+    arpOffTest();
+    arpOffWithEditorTest();
 
     std::cout << "\n" << (failures == 0 ? "All passed" : juce::String (failures) + " failed") << "\n";
     return failures == 0 ? 0 : 1;

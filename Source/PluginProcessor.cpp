@@ -8,8 +8,8 @@ const std::array<ParamDef, pid::NUM>& paramDefs()
 {
     static const juce::StringArray oct { "32'", "16'", "8'", "4'", "2'" }, offOn { "Off", "On" },
         wav { "Saw", "Pulse", "Tri", "Saw+Pulse" };
-    // Order must match pid::Id
-    static const std::array<ParamDef, pid::NUM> defs { {
+    // Order must match pid::Id。拍ごとの値（pid::arpStep から）は下でまとめて作る
+    static std::array<ParamDef, pid::NUM> defs { {
         { "o1w",  "Osc A Wave",      PD::Choice, 0, 3, 0, 1, "", wav },
         { "o1o",  "Osc A Octave",    PD::Choice, 0, 4, 2, 1, "", oct },
         { "o1pw", "Osc A PW",        PD::Lin, .05f, .95f, .5f, 0, "pct", {} },
@@ -75,7 +75,42 @@ const std::array<ParamDef, pid::NUM>& paramDefs()
         { "rvd",  "Reverb Decay",    PD::Exp, .3f, 10, 2, 0, "s", {} },
         { "rvm",  "Reverb Mix",      PD::Lin, 0, 1, 0, 0, "pct", {} },
         { "vol",  "Volume",          PD::Lin, 0, 1, .7f, 0, "pct", {} },
+        // アルペジエーター（あとから足した。古い .df8 では Off）
+        { "arpOn",    "Arp On",       PD::Choice, 0, 1, 0, 1, "", offOn },
+        { "arpMode",  "Arp Mode",     PD::Choice, 0, 5, 0, 1, "", { "Up", "Down", "Up/Down", "Played", "Random", "Chord" } },
+        { "arpOct",   "Arp Octaves",  PD::Choice, 0, 3, 0, 1, "", { "1 Oct", "2 Oct", "3 Oct", "4 Oct" } },
+        { "arpRate",  "Arp Rate",     PD::Choice, 0, 5, 3, 1, "", { "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32" } },
+        { "arpLen",   "Arp Length",   PD::Lin, 1, 32, 16, 1, "len", {} },
+        { "arpSwing", "Arp Swing",    PD::Lin, 0, 1, 0, 0, "pct", {} },
+        { "arpLatch", "Arp Latch",    PD::Choice, 0, 1, 0, 1, "", offOn },
+        { "arpBpm",   "Arp Tempo",    PD::Lin, 40, 240, 120, 1, "bpm", {} },  // DAW のテンポが分からないとき（Standalone）
     } };
+    static const bool stepsMade = []
+    {
+        // 拍ごとの値。ID は arpV1〜arpV32 のように、拍の番号を 1 から
+        static std::array<std::string, pid::kArpLanes * pid::kArpSteps> ids, names;
+        static const char* laneId[] { "arpV", "arpG", "arpO", "arpS" };
+        static const char* laneName[] { "Velocity", "Gate", "Octave", "" };
+        for (int lane = 0; lane < pid::kArpLanes; ++lane)
+            for (int k = 0; k < pid::kArpSteps; ++k)
+            {
+                const auto i = (size_t) (lane * pid::kArpSteps + k);
+                ids[i] = laneId[lane] + std::to_string (k + 1);
+                names[i] = "Arp Step " + std::to_string (k + 1) + (lane == pid::lanePlay ? "" : std::string (" ") + laneName[lane]);
+                auto& d = defs[(size_t) pid::arpStepId (lane, k)];
+                switch (lane)
+                {
+                    case pid::laneVel:  d = { nullptr, nullptr, PD::Lin, 0, 1, 1, 0, "pct", {} }; break;
+                    case pid::laneGate: d = { nullptr, nullptr, PD::Lin, .05f, 1, .5f, 0, "gate", {} }; break;  // 1 = Tie
+                    case pid::laneOct:  d = { nullptr, nullptr, PD::Lin, -2, 2, 0, 1, "oct", {} }; break;
+                    default:            d = { nullptr, nullptr, PD::Choice, 0, 1, 1, 1, "", { "Rest", "Play" } }; break;
+                }
+                d.id = ids[i].c_str();
+                d.name = names[i].c_str();
+            }
+        return true;
+    }();
+    juce::ignoreUnused (stepsMade);
     return defs;
 }
 
@@ -88,6 +123,10 @@ static juce::String formatValue (const ParamDef& d, float v)
     if (u == "bi") return (v > 0 ? "+" : "") + juce::String (juce::roundToInt (v * 100));
     if (u == "ct") return (v > 0 ? "+" : "") + juce::String (juce::roundToInt (v)) + " ct";
     if (u == "st") return (v > 0 && d.a < 0 ? "+" : "") + juce::String (juce::roundToInt (v)) + " st";
+    if (u == "gate") return v >= df8::Arpeggiator::kTie ? juce::String ("Tie") : juce::String (juce::roundToInt (v * 100)) + "%";
+    if (u == "oct") return (v > 0 ? "+" : "") + juce::String (juce::roundToInt (v)) + " oct";
+    if (u == "len") return juce::String (juce::roundToInt (v)) + " steps";
+    if (u == "bpm") return juce::String (juce::roundToInt (v)) + " BPM";
     if (u == "mo") return v < .17f ? "LP" : v < .42f ? "LP/N" : v < .58f ? "Notch" : v < .83f ? "N/HP" : "HP";
     return juce::String (juce::roundToInt (v * 100)) + "%";
 }
@@ -166,20 +205,63 @@ void DF8Processor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     for (int i = 0; i < pid::NUM; ++i) engine.p[i] = raw[(size_t) i]->load();
     engine.prepare (sampleRate);
+    arp.prepare (sampleRate);
+    arpWasOn = false;
+    arpStepShown = -1;
     scopeTap.sampleRate.store (sampleRate);
     temp.setSize (2, juce::jmax (1, samplesPerBlock));
     keyboardState.reset();
 }
 
-void DF8Processor::handleMidi (const juce::MidiMessage& m)
+void DF8Processor::handleMidi (const juce::MidiMessage& m, bool arpOn)
 {
-    if (m.isNoteOn()) engine.noteOn (m.getNoteNumber(), m.getFloatVelocity());
-    else if (m.isNoteOff()) engine.noteOff (m.getNoteNumber());
+    // 鍵とペダルはアルペジエーターにも知らせる（切っていても、押さえている鍵を覚えておく）
+    if (m.isNoteOn())
+    {
+        arp.keyDown (m.getNoteNumber(), m.getFloatVelocity());
+        if (! arpOn) engine.noteOn (m.getNoteNumber(), m.getFloatVelocity());
+    }
+    else if (m.isNoteOff())
+    {
+        arp.keyUp (m.getNoteNumber());
+        if (! arpOn) engine.noteOff (m.getNoteNumber());
+    }
     else if (m.isPitchWheel()) engine.setBend ((float) (m.getPitchWheelValue() - 8192) / 8192.0f);
-    else if (m.isSustainPedalOn()) engine.setSustain (true);
-    else if (m.isSustainPedalOff()) engine.setSustain (false);
+    else if (m.isSustainPedalOn() || m.isSustainPedalOff())
+    {
+        // アルペジエーターを入れているときは、ペダルで離した鍵も並びに残す（音を伸ばすのではなく）
+        arp.setPedal (m.isSustainPedalOn());
+        if (! arpOn) engine.setSustain (m.isSustainPedalOn());
+    }
     else if (m.isController() && m.getControllerNumber() == 1) engine.setModWheel ((float) m.getControllerValue() / 127.0f);
-    else if (m.isAllNotesOff() || m.isAllSoundOff()) engine.panic();
+    else if (m.isAllNotesOff() || m.isAllSoundOff())
+    {
+        arp.reset();
+        engine.panic();
+    }
+}
+
+void DF8Processor::readArpSettings()
+{
+    using namespace pid;
+    auto& s = arpSettings;
+    auto v = [this] (int i) { return raw[(size_t) i]->load(); };
+    static constexpr double beats[] { 1.0, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125 };  // 1/4 1/8 1/8T 1/16 1/16T 1/32
+    s.mode = juce::roundToInt (v (arpMode));
+    s.octaves = 1 + juce::roundToInt (v (arpOct));
+    s.stepBeats = beats[juce::jlimit (0, 5, juce::roundToInt (v (arpRate)))];
+    s.length = juce::roundToInt (v (arpLen));
+    s.swing = v (arpSwing);
+    s.latch = v (arpLatch) > 0.5f;
+    s.bpm = v (arpBpm);
+    for (int k = 0; k < kArpSteps; ++k)
+    {
+        auto& st = s.steps[k];
+        st.vel = v (arpStepId (laneVel, k));
+        st.gate = v (arpStepId (laneGate, k));
+        st.oct = juce::roundToInt (v (arpStepId (laneOct, k)));
+        st.play = v (arpStepId (lanePlay, k)) > 0.5f;
+    }
 }
 
 void DF8Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -193,14 +275,84 @@ void DF8Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     float* L = temp.getWritePointer (0);
     float* R = temp.getWritePointer (1);
 
+    // アルペジエーター: テンポは DAW から（分からなければ Arp Tempo）。DAW が再生中なら拍の位置も合わせる
+    const bool arpOn = raw[pid::arpOn]->load() > 0.5f;
+    readArpSettings();
+    double hostPpq = std::numeric_limits<double>::quiet_NaN();
+    float hostBpm = 0.0f;
+    if (auto* ph = getPlayHead())
+        if (const auto pos = ph->getPosition())
+        {
+            if (const auto bpm = pos->getBpm(); bpm.hasValue() && *bpm > 0.0)
+            {
+                hostBpm = (float) *bpm;
+                arpSettings.bpm = *bpm;
+            }
+            if (const auto ppq = pos->getPpqPosition(); ppq.hasValue() && pos->getIsPlaying() && hostBpm > 0.0f)
+                hostPpq = *ppq;
+        }
+    arpHostBpm.store (hostBpm, std::memory_order_relaxed);
+
     int pos = 0;
+    auto renderTo = [&] (int t)
+    {
+        if (t > pos) { engine.render (L + pos, R + pos, t - pos); pos = t; }
+    };
+    auto play = [&] (int t, bool on, int note, float vel)
+    {
+        renderTo (t);
+        if (on) engine.noteOn (note, vel);
+        else engine.noteOff (note);
+    };
+    auto atStart = [&] (int, bool on, int note, float vel) { play (0, on, note, vel); };
+
+    if (arpPanic.exchange (false))
+    {
+        arp.clearHeld();
+        arp.releaseAll (atStart);
+    }
+    if (arpOn != arpWasOn)
+    {
+        if (arpOn)
+        {
+            // 入れた: じかに鳴らしていた鍵を止めて、押さえている鍵からアルペジオを始める
+            engine.setSustain (false);
+            for (int k = 0; k < 128; ++k)
+                if (arp.isDown (k)) engine.noteOff (k);
+            arp.holdPhysicalOnly();
+        }
+        else
+        {
+            // 切った: アルペジオの音を止めて、押さえている鍵をじかに鳴らす
+            arp.releaseAll (atStart);
+            for (int k = 0; k < 128; ++k)
+                if (arp.isDown (k)) engine.noteOn (k, arp.downVelocity (k));
+            engine.setSustain (arp.isPedalDown());
+        }
+        arpWasOn = arpOn;
+    }
+    arp.beginBlock (arpSettings, hostPpq);
+
+    int arpPos = 0;
+    auto runArp = [&] (int t)
+    {
+        if (arpOn && t > arpPos)
+        {
+            const int base = arpPos;
+            arp.advance (t - arpPos, [&] (int off, bool on, int note, float vel) { play (base + off, on, note, vel); });
+        }
+        arpPos = t;
+    };
     for (const auto meta : midi)
     {
         const int t = juce::jlimit (0, n, meta.samplePosition);
-        if (t > pos) { engine.render (L + pos, R + pos, t - pos); pos = t; }
-        handleMidi (meta.getMessage());
+        runArp (t);
+        renderTo (t);
+        handleMidi (meta.getMessage(), arpOn);
     }
-    if (pos < n) engine.render (L + pos, R + pos, n - pos);
+    runArp (n);
+    renderTo (n);
+    arpStepShown.store (arpOn ? arp.getCurrentStep() : -1, std::memory_order_relaxed);
 
     if (buffer.getNumChannels() >= 2)
     {
@@ -216,6 +368,16 @@ void DF8Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
 
     scopeTap.push (L, R, n);
     for (int i = 0; i < df8::Engine::N; ++i) voiceStates[i].store (engine.voiceState (i), std::memory_order_relaxed);
+}
+
+void DF8Processor::resetArpSteps()
+{
+    beginStep (false);
+    const auto& defs = paramDefs();
+    for (int i = pid::arpStep; i < pid::NUM; ++i)
+        if (auto* p = apvts.getParameter (defs[(size_t) i].id))
+            p->setValueNotifyingHost (p->getDefaultValue());
+    endStep();
 }
 
 //==============================================================================
