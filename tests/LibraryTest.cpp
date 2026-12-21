@@ -235,6 +235,7 @@ void stateTest (const juce::File& root)
     a.uiScale = 1.25f;
     a.miniKeyboardShown = ! a.miniKeyboardShown.load();
     a.miniScopeShown = false;
+    a.scope3D = true;
     juce::MemoryBlock mb;
     a.getStateInformation (mb);
 
@@ -250,6 +251,7 @@ void stateTest (const juce::File& root)
            b.miniKeyboardShown.load() == a.miniKeyboardShown.load() && ! b.apvts.state.hasProperty ("miniKeyboard"));
     check ("Mini Scope shown / hidden comes back, and is not left in the parameter state",
            ! b.miniScopeShown.load() && ! b.apvts.state.hasProperty ("miniScope"));
+    check ("Scope 2D / 3D comes back, and is not left in the parameter state", b.scope3D.load() && ! b.apvts.state.hasProperty ("scope3D"));
     check ("The .df8 file is not read again (the project keeps its own values)", std::abs (value (b, "fr") - 0.77f) < 1.0e-4f);
 
     // 前の版の状態（Ring が無い）を読むと、Ring は今の値のままでなく初期値の 0 に
@@ -483,6 +485,44 @@ void editorTest (const juce::File& root)
     check ("Mini Scope hidden: back to the height with the keyboard only",
            ed.getHeight() == DF8Editor::kHeight + DF8Editor::kKeysH && ! ed.getMiniScope().isVisible() && ! p.miniScopeShown.load(), juce::String (ed.getHeight()));
     ed.setMiniScopeShown (true);
+
+    // Scope のページ: Library と同じ場所に開き、どちらか一方。3D は過去の波形とスペクトルを奥へ重ねる
+    ed.setScopeShown (true);
+    check ("Scope page opens", ed.isScopeShown() && ! ed.isLibraryShown() && p.scopeShown.load());
+    check ("Scope page covers all four rows and the Mini Scope strip, and hides the Mini Scope",
+           ! ed.getMiniScope().isVisible() && ed.getScopePage().getBottom() > 4 * 118 + 64 + DF8Editor::kMiniScopeH
+               && ed.getHeight() == DF8Editor::kHeight + DF8Editor::kMiniScopeH + DF8Editor::kKeysH,
+           juce::String (ed.getScopePage().getBottom()));
+    {
+        auto& sp = ed.getScopePage();
+        std::vector<float> buf (2400);
+        double phase = 0.0;
+        for (int blk = 0; blk < 70; ++blk)  // 3.5 秒: 音の高さと明るさが変わっていく鋸波
+        {
+            const double f = 110.0 * std::pow (2.0, blk / 35.0);
+            const int harmonics = 2 + blk / 4;
+            for (auto& v : buf)
+            {
+                phase += f / 48000.0;
+                float x = 0.0f;
+                for (int h = 1; h <= harmonics; ++h)
+                    x += (float) (std::sin (2.0 * juce::MathConstants<double>::pi * h * phase) / h);
+                v = 0.3f * x;
+            }
+            p.scopeTap.push (buf.data(), nullptr, (int) buf.size());
+            sp.refreshForTest();
+        }
+        check ("Scope page keeps 3 seconds of history for 3D", sp.getHistorySize() == 60, juce::String (sp.getHistorySize()));
+        shot (ed, "scope_2d");
+        sp.setView3D (true);
+        check ("Scope page switches to 3D", sp.isView3D());
+        shot (ed, "scope_3d");
+        sp.setView3D (false);
+    }
+    ed.setLibraryShown (true);
+    check ("Opening Library closes the Scope page and brings the Mini Scope back",
+           ed.isLibraryShown() && ! ed.isScopeShown() && ! p.scopeShown.load() && ed.getMiniScope().isVisible());
+    ed.setLibraryShown (false);
     ed.setLibraryShown (true);
     auto& lib = ed.getLibrary();
     check ("Opening the page reads the folder", lib.getNumShown() == 8, juce::String (lib.getNumShown()));

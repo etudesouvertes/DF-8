@@ -43,6 +43,11 @@ public:
     // 音色ファイル（AD-6 と同じ流れ）。編集中なら、手放す前に確認を出す
     void setLibraryShown (bool shown);
     bool isLibraryShown() const { return library.isVisible(); }
+    // Scope のページ（AD-6・BZ-16 と同じ）。つまみの 4 段と Mini Scope の帯の場所に開く（Mini Scope はその間は隠す）。
+    // Library のページとはどちらか一方だけ
+    void setScopeShown (bool shown);
+    bool isScopeShown() const { return scopePage.isVisible(); }
+    ScopeView& getScopePage() { return scopePage; }  // 確認用ツール向け
     void saveVoice();     // 上書き保存。ファイルがない・Factory の音色なら Save As
     void saveVoiceAs();
     void openVoiceFile(); // ファイルを選ぶ画面
@@ -84,7 +89,8 @@ private:
         std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> cAtt;
     };
     struct Section { juce::String title; std::vector<int> params; juce::Rectangle<int> bounds; };
-    static constexpr int kLibrarySections = 8;  // Library のページでは、上の 3 段（VOICE の段より前）を Library で覆う
+    static constexpr int kLibrarySections = 8;  // Library のページでは、上の 3 段（VOICE の段より前）を覆う。Scope のページは全部の段
+    void updatePageCover();  // ページで覆う段のつまみを隠す・戻す
 
     void timerCallback() override;
     void setStatus (const juce::String& text);
@@ -107,9 +113,11 @@ private:
     std::vector<std::unique_ptr<Control>> controls;
     juce::Label voiceNameLabel;
     juce::TextButton libraryButton { "Library" }, openButton { "Open" }, saveButton { "Save" }, saveAsButton { "Save As" },
-        initButton { "Init" }, undoButton { "Undo" }, redoButton { "Redo" },
+        initButton { "Init" }, undoButton { "Undo" }, redoButton { "Redo" }, scopeButton { "Scope" },
         randomButton { "Random" }, panicButton { "Panic" }, miniKeyboardButton { "Mini Keyboard" }, miniScopeButton { "Mini Scope" };
     ScopeView miniScope;
+    ScopeView scopePage;
+    juce::Rectangle<int> pageArea, scopeArea;  // Library・Scope のページの場所
     juce::MidiKeyboardComponent keyboard;
     juce::Rectangle<int> ledArea, statusArea;
     int lastStates[df8::Engine::N] {};

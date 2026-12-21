@@ -478,6 +478,7 @@ void DF8Processor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("factoryProgram", currentProgram.load(), nullptr);
     state.setProperty ("miniKeyboard", miniKeyboardShown.load(), nullptr);
     state.setProperty ("miniScope", miniScopeShown.load(), nullptr);
+    state.setProperty ("scope3D", scope3D.load(), nullptr);
     if (auto xml = state.createXml()) copyXmlToBinary (*xml, destData);
 }
 
@@ -497,6 +498,7 @@ void DF8Processor::setStateInformation (const void* data, int sizeInBytes)
                 uiScale = (float) vt.getProperty ("uiScale");
             miniKeyboardShown = (bool) vt.getProperty ("miniKeyboard", defaultMiniKeyboardShown());
             miniScopeShown = (bool) vt.getProperty ("miniScope", true);
+            scope3D = (bool) vt.getProperty ("scope3D", false);
             // 番号だけ戻す（音は保存した値のまま）。後回しの切り替えは取り消す
             cancelPendingUpdate();
             pendingProgram = -1;
@@ -521,7 +523,7 @@ void DF8Processor::setStateInformation (const void* data, int sizeInBytes)
                 info.name = juce::isPositiveAndBelow (old, (int) std::size (oldPresets)) ? oldPresets[old] : "Init";
             }
 
-            for (auto key : { "program", "uiScale", "voiceInfo", "voiceFile", "voiceModified", "factoryProgram", "miniKeyboard", "miniScope" })
+            for (auto key : { "program", "uiScale", "voiceInfo", "voiceFile", "voiceModified", "factoryProgram", "miniKeyboard", "miniScope", "scope3D" })
                 vt.removeProperty (key, nullptr);
             // 前の版の状態に無いパラメーター（あとから足したもの）は初期値に。
             // 書いておかないと replaceState は今の値をそのまま残す
