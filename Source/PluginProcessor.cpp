@@ -57,6 +57,8 @@ const std::array<ParamDef, pid::NUM>& paramDefs()
         { "lp",   "LFO > Pitch",     PD::Lin, 0, 1, 0, 0, "pct", {} },
         { "lf",   "LFO > Filter",    PD::Lin, 0, 1, 0, 0, "pct", {} },
         { "lpw",  "LFO > PW",        PD::Lin, 0, 1, 0, 0, "pct", {} },
+        { "ldl",  "LFO Delay",       PD::Sq, 0, 5, 0, 0, "s", {} },     // 押してから効き切るまで
+        { "la",   "LFO > Amp",       PD::Lin, 0, 1, 0, 0, "pct", {} },  // トレモロ
         { "vm",   "Voice Mode",      PD::Choice, 0, 2, 0, 1, "", { "Poly", "Unison", "Mono" } },
         { "ud",   "Unison Detune",   PD::Lin, 0, 1, .3f, 0, "pct", {} },
         { "gl",   "Glide",           PD::Sq, 0, 1.5f, 0, 0, "s", {} },
@@ -260,6 +262,7 @@ void DF8Processor::randomiseValues()
     setParam (pmF, f() < .4f ? 1.0f : 0.0f); setParam (pmPW, f() < .3f ? 1.0f : 0.0f); setParam (pmC, f() < .3f ? 1.0f : 0.0f);
     setParam (sync, f() < .25f ? 1.0f : 0.0f);
     norm (lr, f() * .7f); setParam (lf, f() < .5f ? 0 : f() * .4f); setParam (lpw, f() < .5f ? 0 : f() * .5f);
+    norm (ldl, f() < .6f ? 0 : f() * .7f); setParam (la, f() < .85f ? 0 : f() * .5f);
     setParam (dmx, f() * .35f); norm (dt, .3f + f() * .6f); setParam (dfb, f() * .6f);
     norm (rvt, f()); norm (rvd, .2f + f() * .5f); setParam (rvm, f() < .4f ? 0 : f() * .35f);
 }

@@ -369,6 +369,7 @@ private:
         float i1 = .001f, i2 = .001f, i3 = .001f, g = .1f, k = 0, R = 1, dg = 1;
         float ca = .01f, cd = .99f, cr = .99f, ca2 = .01f, cd2 = .99f, cr2 = .99f;
         float pw1 = .5f, pw2 = .5f, va = 1, gl = .7f, gr = .7f;
+        float lt = 0, trem = 1;  // seconds since the note started (for the LFO delay), tremolo gain
     };
 
     float sr = 48000.0f, fs = 96000.0f;
@@ -389,7 +390,7 @@ private:
     bool sus = false;
     std::vector<int> held = std::vector<int> (0);
     bool susp[128] {};
-    float lph = 0, lv = 0, sh = 0, lpv = 0, lfv = 0, lpwv = 0;
+    float lph = 0, lv = 0, sh = 0, lpv = 0, lfv = 0, lpwv = 0, lav = 0;
     uint32_t tick = 0, ageCounter = 0, rng = 0x9E3779B9u;
     float dd = 1, dn2 = 1;
 
@@ -447,7 +448,7 @@ private:
     {
         if (! x.act || p[pid::gl] <= 0.0005f) x.sn = (float) n;
         x.n = n; x.vel = vel; x.age = ++ageCounter; x.on = true;
-        if (retrig) { x.as = 1; x.fst = 1; }
+        if (retrig) { x.as = 1; x.fst = 1; x.lt = 0; }
         x.act = true;
         controlVoice (x);
     }
@@ -474,7 +475,8 @@ private:
         lpv = L * p[pid::lp] * p[pid::lp] * 12.0f;
         lfv = L * p[pid::lf] * 4.0f;
         lpwv = L * p[pid::lpw];
-        for (auto& x : v) if (x.act) controlVoice (x);
+        lav = L;
+        for (auto& x : v) if (x.act) { x.lt += dt; controlVoice (x); }
         dd = 1.0f + p[pid::drv] * 8.0f;
         dn2 = 1.0f / std::sqrt (dd);
     }
@@ -487,8 +489,12 @@ private:
         else x.sn = (float) x.n;
         for (auto& d : x.dn) d += (rnd() - d) * 0.004f;
 
+        // LFO delay: each voice's modulation fades in over "ldl" seconds from its note-on
+        const float fade = p[pid::ldl] > 0.001f ? std::min (1.0f, x.lt / p[pid::ldl]) : 1.0f;
+        x.trem = 1.0f - p[pid::la] * fade * (0.5f - 0.5f * lav);
+
         const float c = vin * 3.5f;
-        const float base = x.sn + bend * p[pid::pb] + x.det + lpv;
+        const float base = x.sn + bend * p[pid::pb] + x.det + lpv * fade;
         const float pe = p[pid::pmF] > 0.5f ? p[pid::pmFe] * x.fe * 24.0f : 0.0f;
         const float n1 = base + (p[pid::o1o] - 2) * 12 + pe + x.dn[0] * c + x.tol[0] * vin * 0.06f;
         const float n2 = base + (p[pid::o2o] - 2) * 12 + p[pid::o2s] + p[pid::o2f] / 100.0f + x.dn[1] * c + x.tol[1] * vin * 0.06f;
@@ -497,7 +503,7 @@ private:
         x.i1 = inc (n1); x.i2 = inc (n2); x.i3 = inc (n3);
 
         const float vf = 1.0f - p[pid::fvel] + p[pid::fvel] * x.vel;
-        const float oc = std::log2 (p[pid::fc]) + p[pid::fenv] * x.fe * 8.0f * vf + p[pid::fkey] * (x.sn - 60.0f) / 12.0f + lfv
+        const float oc = std::log2 (p[pid::fc]) + p[pid::fenv] * x.fe * 8.0f * vf + p[pid::fkey] * (x.sn - 60.0f) / 12.0f + lfv * fade
                        + (p[pid::pmC] > 0.5f ? p[pid::pmFe] * x.fe * 5.0f : 0.0f) + x.tol[3] * vin * 0.2f + x.dn[3] * vin * 0.4f;
         const float fc = std::max (16.0f, std::min ({ std::exp2 (oc), 22000.0f, fs * 0.42f }));
         x.g = std::tan (pi * fc / fs);
@@ -514,8 +520,8 @@ private:
         x.cr2 = std::exp (-4.0f / (p[pid::frl] * tf * fs));
 
         auto cl = [] (float y) { return std::clamp (y, 0.02f, 0.98f); };
-        x.pw1 = cl (p[pid::o1pw] + lpwv * 0.45f + (p[pid::pmPW] > 0.5f ? p[pid::pmFe] * x.fe * 0.45f : 0.0f));
-        x.pw2 = cl (p[pid::o2pw] + lpwv * 0.45f);
+        x.pw1 = cl (p[pid::o1pw] + lpwv * fade * 0.45f + (p[pid::pmPW] > 0.5f ? p[pid::pmFe] * x.fe * 0.45f : 0.0f));
+        x.pw2 = cl (p[pid::o2pw] + lpwv * fade * 0.45f);
         x.va = 1.0f - p[pid::avel] + p[pid::avel] * x.vel;
         const float a = (std::clamp (x.pan, -1.0f, 1.0f) + 1.0f) * pi * 0.25f;
         x.gl = std::cos (a); x.gr = std::sin (a);
@@ -592,7 +598,7 @@ private:
         if (ft < 2) y = ladder (x, in, g, ft);
         else if (ft == 2) y = th (sem (x, in, g));
         else y = ladder (x, sem (x, in, g), g, 0);
-        return y * x.ae * x.va;
+        return y * x.ae * x.va * x.trem;
     }
 };
 

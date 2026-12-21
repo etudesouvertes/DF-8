@@ -157,7 +157,7 @@ DF8Editor::DF8Editor (DF8Processor& p)
         { "FILTER ENV", { fa, fd, fs, frl }, {} },
         { "AMP ENV", { aa, ad, as, ar, avel }, {} },
         { "POLY MOD", { pmFe, pmO2, pmF, pmPW, pmC }, {} },
-        { "LFO", { lw, lwh, lr, lp, lf, lpw }, {} },
+        { "LFO", { lw, lwh, lr, lp, lf, lpw, ldl, la }, {} },
         { "VOICE", { vm, ud, gl, vin, spr, pb }, {} },
         { "OUTPUT", { cho, drv, dt, dfb, dmx, vol }, {} },
         { "REVERB", { rvt, rvd, rvm }, {} },
@@ -170,7 +170,7 @@ DF8Editor::DF8Editor (DF8Processor& p)
         "Attack", "Decay", "Sustain", "Release",
         "Attack", "Decay", "Sustain", "Release", "Vel",
         "Filt env", "Osc B", "> Freq A", "> PW A", "> Filter",
-        "Wave", "Depth by", "Rate", "Pitch", "Filter", "PW",
+        "Wave", "Depth by", "Rate", "Pitch", "Filter", "PW", "Delay", "Amp",
         "Mode", "Detune", "Glide", "Vintage", "Spread", "Bend",
         "Chorus", "Drive", "Delay", "Feedback", "Mix", "Type", "Decay", "Mix", "Volume" };
 

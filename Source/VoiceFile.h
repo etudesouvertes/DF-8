@@ -49,6 +49,7 @@ inline bool isAddedLater (const juce::String& paramId)
     static const juce::StringArray later {
         "ring",                 // リングモジュレーター（Osc A × Osc B）
         "rvt", "rvd", "rvm",    // リバーブ
+        "ldl", "la",            // LFO のディレイ、LFO → 音量（トレモロ）
     };
     return later.contains (paramId);
 }

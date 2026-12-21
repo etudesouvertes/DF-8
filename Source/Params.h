@@ -12,7 +12,7 @@ enum Id
     fa, fd, fs, frl,
     aa, ad, as, ar, avel,
     pmFe, pmO2, pmF, pmPW, pmC,
-    lw, lwh, lr, lp, lf, lpw,
+    lw, lwh, lr, lp, lf, lpw, ldl, la,
     vm, ud, gl, vin, spr, pb,
     cho, drv, dt, dfb, dmx, rvt, rvd, rvm, vol,
     NUM
