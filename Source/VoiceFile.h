@@ -50,6 +50,7 @@ inline bool isAddedLater (const juce::String& paramId)
         "ring",                 // リングモジュレーター（Osc A × Osc B）
         "rvt", "rvd", "rvm",    // リバーブ
         "ldl", "la",            // LFO のディレイ、LFO → 音量（トレモロ）
+        "hpf",                  // ハイパスフィルター
     };
     return later.contains (paramId);
 }

@@ -37,6 +37,7 @@ const std::array<ParamDef, pid::NUM>& paramDefs()
         { "fkey", "Key Track",       PD::Lin, 0, 1, .5f, 0, "pct", {} },
         { "fvel", "Filter Velocity", PD::Lin, 0, 1, .3f, 0, "pct", {} },
         { "fmo",  "SEM Morph",       PD::Lin, 0, 1, 0, 0, "mo", {} },
+        { "hpf",  "HPF Cutoff",      PD::Exp, 20, 4000, 20, 0, "hpf", {} },  // 20 Hz = 切
         { "fa",   "Filter Attack",   PD::Exp, .001f, 10, .003f, 0, "s", {} },
         { "fd",   "Filter Decay",    PD::Exp, .005f, 10, .45f, 0, "s", {} },
         { "fs",   "Filter Sustain",  PD::Lin, 0, 1, .3f, 0, "pct", {} },
@@ -81,7 +82,8 @@ const std::array<ParamDef, pid::NUM>& paramDefs()
 static juce::String formatValue (const ParamDef& d, float v)
 {
     const juce::String u (d.unit);
-    if (u == "hz") return v < 1000 ? juce::String (v, v < 10 ? 2 : 0) + " Hz" : juce::String (v / 1000, 1) + " kHz";
+    if (u == "hpf" && v < 20.5f) return "off";
+    if (u == "hz" || u == "hpf") return v < 1000 ? juce::String (v, v < 10 ? 2 : 0) + " Hz" : juce::String (v / 1000, 1) + " kHz";
     if (u == "s")  return v < 0.001f ? juce::String ("off") : v < 1 ? juce::String (juce::roundToInt (v * 1000)) + " ms" : juce::String (v, 2) + " s";
     if (u == "bi") return (v > 0 ? "+" : "") + juce::String (juce::roundToInt (v * 100));
     if (u == "ct") return (v > 0 ? "+" : "") + juce::String (juce::roundToInt (v)) + " ct";
@@ -264,6 +266,7 @@ void DF8Processor::randomiseValues()
     norm (lr, f() * .7f); setParam (lf, f() < .5f ? 0 : f() * .4f); setParam (lpw, f() < .5f ? 0 : f() * .5f);
     norm (ldl, f() < .6f ? 0 : f() * .7f); setParam (la, f() < .85f ? 0 : f() * .5f);
     setParam (dmx, f() * .35f); norm (dt, .3f + f() * .6f); setParam (dfb, f() * .6f);
+    norm (hpf, f() < .7f ? 0 : f() * .5f);
     norm (rvt, f()); norm (rvd, .2f + f() * .5f); setParam (rvm, f() < .4f ? 0 : f() * .35f);
 }
 

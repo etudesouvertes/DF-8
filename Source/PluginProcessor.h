@@ -9,7 +9,7 @@ struct ParamDef
     const char* name;
     enum Kind { Lin, Exp, Sq, Choice } kind;
     float a, b, def, step;
-    const char* unit; // pct, bi, hz, s, ct, st, mo
+    const char* unit; // pct, bi, hz, hpf (hz, lowest = off), s, ct, st, mo
     juce::StringArray choices;
 };
 

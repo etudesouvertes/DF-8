@@ -3,6 +3,7 @@
 //  - PolyBLEP oscillators (saw / pulse / tri / saw+pulse / sine), sub, noise, hard sync
 //  - Zero-delay-feedback Moog-style ladder (24/12 dB) with tanh input stage
 //  - Oberheim SEM-style TPT state-variable filter, LP-notch-HP morph or BP, saturating integrator
+//  - 12 dB high-pass (no resonance) before the main filter, fixed cutoff
 //  - Prophet-style Poly Mod (filter env + osc B -> freq A / PW A / cutoff, audio rate)
 //  - "Vintage": per-voice component tolerance and slow random pitch/cutoff drift
 //  - BBD-style chorus (I / II / I+II), ping-pong delay, drive, reverb (spring / plate / hall)
@@ -85,7 +86,7 @@ public:
         {
             vo.on = vo.act = false;
             vo.ae = 0; vo.as = 0;
-            vo.s1 = vo.s2 = vo.s3 = vo.s4 = vo.z1 = vo.z2 = 0;
+            vo.s1 = vo.s2 = vo.s3 = vo.s4 = vo.z1 = vo.z2 = vo.h1 = vo.h2 = 0;
         }
     }
 
@@ -363,7 +364,7 @@ private:
         uint32_t age = 0;
         float vel = 1, p1 = 0, p2 = 0, p3 = 0, ps = 0;
         float ae = 0, fe = 0; int as = 0, fst = 0;
-        float s1 = 0, s2 = 0, s3 = 0, s4 = 0, z1 = 0, z2 = 0;
+        float s1 = 0, s2 = 0, s3 = 0, s4 = 0, z1 = 0, z2 = 0, h1 = 0, h2 = 0;
         float dn[4] {}, tol[5] {};
         float pb = 0, pan = 0, det = 0;
         float i1 = .001f, i2 = .001f, i3 = .001f, g = .1f, k = 0, R = 1, dg = 1;
@@ -393,6 +394,7 @@ private:
     float lph = 0, lv = 0, sh = 0, lpv = 0, lfv = 0, lpwv = 0, lav = 0;
     uint32_t tick = 0, ageCounter = 0, rng = 0x9E3779B9u;
     float dd = 1, dn2 = 1;
+    float hg = 0, hk = 1;  // high-pass coefficients (same for every voice)
 
     float rnd() { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return (float) rng * (2.0f / 4294967296.0f) - 1.0f; }
     float rnd01() { return rnd() * 0.5f + 0.5f; }
@@ -477,6 +479,8 @@ private:
         lpwv = L * p[pid::lpw];
         lav = L;
         for (auto& x : v) if (x.act) { x.lt += dt; controlVoice (x); }
+        hg = std::tan (pi * std::min (p[pid::hpf], fs * 0.42f) / fs);
+        hk = 1.0f / (1.0f + 1.41421356f * hg + hg * hg);
         dd = 1.0f + p[pid::drv] * 8.0f;
         dn2 = 1.0f / std::sqrt (dd);
     }
@@ -484,7 +488,7 @@ private:
     void controlVoice (Voice& x)
     {
         const float vin = p[pid::vin];
-        if (! (std::abs (x.s4) + std::abs (x.z1) + std::abs (x.z2) < 1e4f)) x.s1 = x.s2 = x.s3 = x.s4 = x.z1 = x.z2 = 0;
+        if (! (std::abs (x.s4) + std::abs (x.z1) + std::abs (x.z2) + std::abs (x.h2) < 1e4f)) x.s1 = x.s2 = x.s3 = x.s4 = x.z1 = x.z2 = x.h1 = x.h2 = 0;
         if (p[pid::gl] > 0.0005f) x.sn += ((float) x.n - x.sn) * (1.0f - std::exp (-8.0f / (p[pid::gl] * sr)));
         else x.sn = (float) x.n;
         for (auto& d : x.dn) d += (rnd() - d) * 0.004f;
@@ -588,7 +592,18 @@ private:
         x.p3 += x.i3; if (x.p3 >= 1.0f) x.p3 -= 1.0f;
 
         const float nz = rnd();
-        const float in = (o1 * p[pid::o1l] + o2 * p[pid::o2l] + o3 * p[pid::o3l] + o1 * o2 * p[pid::ring] + sb * p[pid::sub] + nz * p[pid::noise]) * 0.55f * x.dg + nz * 1e-6f;
+        float in = (o1 * p[pid::o1l] + o2 * p[pid::o2l] + o3 * p[pid::o3l] + o1 * o2 * p[pid::ring] + sb * p[pid::sub] + nz * p[pid::noise]) * 0.55f * x.dg + nz * 1e-6f;
+
+        if (p[pid::hpf] > 20.5f)
+        {
+            // 2-pole TPT state-variable high-pass, Q 0.707
+            const float hp = (in - (1.41421356f + hg) * x.h1 - x.h2) * hk;
+            const float hb = hg * hp + x.h1;
+            x.h1 = hg * hp + hb;
+            const float hl = hg * hb + x.h2;
+            x.h2 = hg * hb + hl;
+            in = hp;
+        }
 
         float g = x.g;
         if (p[pid::pmC] > 0.5f && pmO2 > 0.0f) g *= 1.0f + pmO2 * o2 * 0.85f;
