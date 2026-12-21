@@ -113,7 +113,7 @@ void fileFormatTest (const juce::File& root)
             ++badFactory;
     }
     check ("Every factory voice has all values, a category, and a file name matching its name",
-           badFactory == 0 && FactoryVoices::embedded().size() == 112, juce::String (badFactory) + " bad");
+           badFactory == 0 && FactoryVoices::embedded().size() == 127, juce::String (badFactory) + " bad");
 
     // 保存して読み直すと同じ値
     p.randomise();
