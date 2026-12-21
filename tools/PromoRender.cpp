@@ -9,6 +9,7 @@
 //   gain <時刻> <dB>                 書き出す音の音量（0.15 秒かけて変える。音色ごとの大きさをそろえる）
 //   title <時刻> <終わりの時刻> <大きい行>|<小さい行>   画面全体に重ねる表題（前後 0.5 秒で溶ける）
 //   list <時刻> <終わりの時刻> <見出し>|<行>|<行>…     画面全体に重ねる一覧（同じ）
+//   page <時刻> off|2d|3d            Scope ページを開く（2D か 3D で）/ 閉じる
 //   end <時刻>                       書き出す長さ
 #include "PluginEditor.h"
 #include "AppSettings.h"
@@ -21,7 +22,7 @@ constexpr double kRate = 48000.0;
 constexpr int kFps = 30, kBlock = 64;
 
 struct Event { double t; int kind; int note = 0; float vel = 0.0f; juce::String text; double t2 = 0.0; };
-enum { Voice, On, Off, Cap, Title, List, Gain };
+enum { Voice, On, Off, Cap, Title, List, Gain, Page };
 
 struct Overlay { double t0, t1; juce::StringArray lines; bool title; };
 
@@ -134,6 +135,7 @@ int main (int argc, char** argv)
         else if (cmd == "off") ev.push_back ({ t, Off, tok[1].getIntValue() });
         else if (cmd == "cap") ev.push_back ({ t, Cap, 0, 0.0f, tail (1) });
         else if (cmd == "gain") ev.push_back ({ t, Gain, 0, (float) tok[1].getDoubleValue() });
+        else if (cmd == "page") ev.push_back ({ t, Page, 0, 0.0f, tok[1] });
         else if (cmd == "title" || cmd == "list")
             overlays.push_back ({ t, tok[1].getDoubleValue(), juce::StringArray::fromTokens (tail (2), "|", ""), cmd == "title" });
         else { std::cout << "unknown: " << line << "\n"; return 1; }
@@ -177,6 +179,15 @@ int main (int argc, char** argv)
                 else if (e.kind == Off) proc.keyboardState.noteOff (1, e.note, 0.0f);
                 else if (e.kind == Cap) { caption = juce::StringArray::fromTokens (e.text, "|", ""); capTime = e.t; }
                 else if (e.kind == Gain) gainTarget = juce::Decibels::decibelsToGain (e.vel);
+                else if (e.kind == Page)
+                {
+                    ed.setScopeShown (e.text != "off");
+                    if (e.text != "off")
+                    {
+                        proc.scope3D = e.text == "3d";  // 画面のタイマーはこれに合わせる
+                        ed.getScopePage().setView3D (proc.scope3D);
+                    }
+                }
                 else if (e.kind == Voice)
                 {
                     proc.keyboardState.allNotesOff (1);
@@ -206,6 +217,8 @@ int main (int argc, char** argv)
 
         // 1 コマ: 画面（タイマーの代わりに合わせる）、字幕の帯、重ねる表題・一覧
         ed.refreshForTool();
+        if (ed.isScopeShown() && f % 3 != 2)  // Scope ページは 20 回/秒（3D の履歴が画面と同じ 3 秒分になるように）
+            ed.getScopePage().refreshForTest();
         const double t = (double) f / kFps;
         juce::Image img (juce::Image::RGB, width, height, true);
         {

@@ -25,6 +25,7 @@ TOUR = [
     ("KA AX60 Pad", "Kawai / Akai style", "KA AX60 Pad  -  pulse-width sweep, chorus and hall", "pad", 0.0),
 ]
 SEG = 4.4  # 1 音色の長さ（秒）。最後の 0.5 秒は余韻
+SCOPE_SEG = 11.0  # Scope ページの場面の長さ（秒）
 
 # C マイナーの和音（MIDI ノート）
 Cm9 = [48, 55, 58, 62, 63]
@@ -90,6 +91,18 @@ def script():
         ev.append((t, "cap %.3f %s|%s" % (t, big, small)))
         phrase(kind, t + 0.12, ev)
         t += SEG
+    # Scope ページ: 2D で開き、3D に切り替えて、単音の変化を 3 秒分の積み重ねで見せる
+    ev.append((t, "voice %.3f CH Sync Lead" % t))
+    ev.append((t, "gain %.3f 0.0" % t))
+    ev.append((t, "page %.3f 2d" % t))
+    ev.append((t, "cap %.3f Scope page|Output waveform and spectrum" % t))
+    ev.append((t + 2.6, "page %.3f 3d" % (t + 2.6)))
+    ev.append((t + 2.6, "cap %.3f Scope page  -  3D view|The last 3 seconds stacked up, newest in front" % (t + 2.6)))
+    for st, en, n in [(0.1, 2.4, 48), (2.7, 5.4, 48), (5.6, 8.2, 43), (8.4, 10.6, 46)]:
+        ev.append((t + st, "on %.3f %d 0.8" % (t + st, n)))
+        ev.append((t + en, "off %.3f %d" % (t + en, n)))
+    t += SCOPE_SEG
+    ev.append((t, "page %.3f off" % t))
     # 機能の一覧（Synthex Pad の和音の上に）、最後に表題
     ev.append((t, "voice %.3f EL Synthex Pad" % t))
     ev.append((t, "gain %.3f 2.5" % t))
@@ -100,7 +113,7 @@ def script():
             ev.append((t + 4.2 + i * 4.2, "off %.3f %d" % (t + 4.2 + i * 4.2, n)))
     ev.append((t, "list %.3f %.3f What's inside|217 factory voices in 14 vintage styles|Ladder and SEM filters, high-pass, poly mod, ring modulator"
                   "|LFO delay and tremolo, unison, glide, analog drift|Chorus, Ensemble, delay, spring / plate / hall reverb"
-                  "|Voice library: banks, categories, tags, search" % (t + 0.2, t + 6.4)))
+                  "|Voice library: banks, categories, tags, search|Output scope with a 3D waterfall view" % (t + 0.2, t + 6.4)))
     ev.append((t, "title %.3f %.3f DF-8|VST3 and Standalone for Windows" % (t + 6.6, t + 10.4)))
     ev.append((t, "end %.3f" % (t + 10.6)))
     ev.sort(key=lambda e: e[0])
