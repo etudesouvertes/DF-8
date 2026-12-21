@@ -592,6 +592,9 @@ void editorTest (const juce::File& root)
         setValue (p, "phSt", 2);   // 8 Stage
         setValue (p, "phS", 4);    // 1/2
         setValue (p, "phF", 0.6f);
+        setValue (p, "drt", 1);    // Tube
+        setValue (p, "drv", 0.4f);
+        setValue (p, "drn", -0.3f);
         auto& flow = ed.getFxFlow();
         flow.refreshForTest();
         ed.refreshForTool();
@@ -601,8 +604,15 @@ void editorTest (const juce::File& root)
         check ("FX flow shows the EQ gains and the phaser stages and sync",
                flow.isOn (1) && flow.summary (1) == "L +3.0  M -4.5  H +2.0" && flow.isOn (2) && flow.summary (2).startsWith ("8-stage  1/2"),
                flow.summary (1) + " / " + flow.summary (2));
+        check ("FX flow shows the drive type and amount", flow.summary (0) == "Tube  40%", flow.summary (0));
+        setValue (p, "fxCho", 1);
+        setValue (p, "cho", 3);
+        setValue (p, "chR", 0.5f);  // ×2
+        flow.refreshForTest();
+        check ("FX flow shows the chorus mode, rate and mix", flow.isOn (3) && flow.summary (3) == juce::String::fromUTF8 ("I+II  \xc3\x97" "2.00  Mix 50%"), flow.summary (3));
         check ("FX page knobs fit in the page (three compact rows under the flow)",
                ed.getFxFlow().getBottom() < ed.getArpPage().getBottom(), ed.getFxFlow().getBounds().toString());
+        ed.refreshForTool();
         shot (ed, "fx");
         for (size_t i = 0; i < before.size(); ++i) p.getParameters()[(int) i]->setValueNotifyingHost (before[i]);
     }

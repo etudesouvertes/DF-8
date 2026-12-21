@@ -102,6 +102,12 @@ const std::array<ParamDef, pid::NUM>& paramDefs()
         { "phM",  "Phaser Mix",      PD::Lin, 0, 1, .5f, 0, "pct", {} },
         { "fxEq", "EQ On",           PD::Choice, 0, 1, 0, 1, "", offOn },
         { "fxPha","Phaser On",       PD::Choice, 0, 1, 0, 1, "", offOn },
+        // ドライブとコーラスの追加（初期値では前と同じ音。どれも 0〜1 の真ん中などで、きっちり前の値になる範囲にしてある）
+        { "drt",  "Drive Type",      PD::Choice, 0, 2, 0, 1, "", { "Soft", "Tube", "Fuzz" } },
+        { "drn",  "Drive Tone",      PD::Lin, -1, 1, 0, 0, "bi", {} },          // 800 Hz を境に、暗く / 明るく（±6 dB）
+        { "chR",  "Chorus Rate",     PD::Lin, -1, 1, 0, 0, "rate", {} },        // モードごとの速さに ×1/4〜×4
+        { "chD",  "Chorus Depth",    PD::Lin, 0, 2, 1, 0, "pct", {} },          // モードごとの深さに 0〜200%
+        { "chM",  "Chorus Mix",      PD::Lin, 0, 1, .5f, 0, "pct", {} },        // 50% = 前と同じ（元の音と揺れた音が半分ずつ）
         // アルペジエーター（あとから足した。古い .df8 では Off）
         { "arpOn",    "Arp On",       PD::Choice, 0, 1, 0, 1, "", offOn },
         { "arpMode",  "Arp Mode",     PD::Choice, 0, 5, 0, 1, "", { "Up", "Down", "Up/Down", "Played", "Random", "Chord" } },
@@ -153,6 +159,7 @@ static juce::String formatValue (const ParamDef& d, float v)
     if (u == "gate") return v >= df8::Arpeggiator::kTie ? juce::String ("Tie") : juce::String (juce::roundToInt (v * 100)) + "%";
     if (u == "oct") return (v > 0 ? "+" : "") + juce::String (juce::roundToInt (v)) + " oct";
     if (u == "len") return juce::String (juce::roundToInt (v)) + " steps";
+    if (u == "rate") return juce::String::fromUTF8 ("\xc3\x97") + juce::String (std::exp2 (2.0f * v), 2);  // ×0.25〜×4.00
     if (u == "db") return (v > 0.05f ? "+" : "") + juce::String (std::abs (v) < 0.05f ? 0.0f : v, 1) + " dB";
     if (u == "bpm") return juce::String (juce::roundToInt (v)) + " BPM";
     if (u == "mo") return v < .17f ? "LP" : v < .42f ? "LP/N" : v < .58f ? "Notch" : v < .83f ? "N/HP" : "HP";

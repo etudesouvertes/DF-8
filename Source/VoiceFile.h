@@ -56,6 +56,7 @@ inline bool isAddedLater (const juce::String& paramId)
         "fxDrv", "fxCho", "fxDly", "fxRev",      // エフェクトの段ごとのオン / オフ
         "eqLo", "eqMid", "eqMf", "eqHi", "fxEq", // EQ
         "phSt", "phS", "phR", "phD", "phF", "phM", "fxPha",  // フェイザー
+        "drt", "drn", "chR", "chD", "chM",       // ドライブの Type・Tone、コーラスの Rate・Depth・Mix
     };
     return later.contains (paramId)
         || paramId.startsWith ("arp");  // アルペジエーター

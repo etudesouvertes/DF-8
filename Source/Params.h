@@ -23,6 +23,8 @@ enum Id
     eqLo, eqMid, eqMf, eqHi,        // EQ: Low・Mid・Mid の周波数・High（あとから足した）
     phSt, phS, phR, phD, phF, phM,  // フェイザー: Stages・Sync・Rate・Depth・Feedback・Mix（あとから足した）
     fxEq, fxPha,                    // EQ・フェイザーのオン / オフ（初期値はオフ）
+    drt, drn,                       // ドライブ: Type・Tone（あとから足した）
+    chR, chD, chM,                  // コーラス: Rate・Depth・Mix（あとから足した。初期値はモードごとの前の値のまま）
     arpOn, arpMode, arpOct, arpRate, arpLen, arpSwing, arpLatch, arpBpm,
     arpStep,  // ここから拍ごとの値: Velocity ×32、Gate ×32、Octave ×32、Play ×32（arpStepId で番号を出す）
     NUM = arpStep + 4 * kArpSteps

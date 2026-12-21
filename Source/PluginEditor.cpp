@@ -133,10 +133,10 @@ DF8Editor::DF8Editor (DF8Processor& p)
         { "OUTPUT", { cho, drv, dt, dfb, dmx, vol }, {} },
         { "REVERB", { rvt, rvd, rvm }, {} },
         // FX のページ（kMainSections から。つながりの順）
-        { "DRIVE", { drv }, {}, true },
+        { "DRIVE", { drt, drv, drn }, {}, true },
         { "EQ", { eqLo, eqMid, eqMf, eqHi }, {}, true },
         { "PHASER", { phSt, phS, phR, phD, phF, phM }, {}, true },
-        { "CHORUS", { cho }, {}, true },
+        { "CHORUS", { cho, chR, chD, chM }, {}, true },
         { "DELAY", { dmd, dsy, dt, dfb, dhc, dlc, dwo, dmx }, {}, true },
         { "REVERB", { rvt, rvp, rvd, rvn, rvl, rvm }, {}, true },
     };
@@ -164,10 +164,12 @@ DF8Editor::DF8Editor (DF8Processor& p)
             case eqMf: return "Mid Freq";
             case eqHi: return "High";
             case phSt: return "Stages";
-            case phR: return "Rate";
-            case phD: return "Depth";
+            case phR: case chR: return "Rate";
+            case phD: case chD: return "Depth";
+            case drt: return "Type";
+            case drn: return "Tone";
             case phF: return "Feedback";
-            case phM: return "Mix";
+            case phM: case chM: return "Mix";
             case dt:  return "Time";
             case dhc: return "Hi Cut";
             case dlc: case rvl: return "Lo Cut";
@@ -618,8 +620,9 @@ void DF8Editor::updateEffectDimming()
         bool active = true;
         switch (c->index)
         {
-            case pid::drv: active = drive; break;
+            case pid::drv: case pid::drt: case pid::drn: active = drive; break;
             case pid::cho: active = chorus; break;
+            case pid::chR: case pid::chD: case pid::chM: active = chorus && proc.apvts.getRawParameterValue ("cho")->load() > 0.5f; break;
             case pid::dt:  active = delay && ! synced; break;
             case pid::dmd: case pid::dsy: case pid::dfb: case pid::dhc: case pid::dlc: case pid::dwo: case pid::dmx: active = delay; break;
             case pid::rvt: case pid::rvp: case pid::rvd: case pid::rvn: case pid::rvl: case pid::rvm: active = reverb; break;

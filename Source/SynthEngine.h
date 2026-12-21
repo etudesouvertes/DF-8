@@ -9,6 +9,7 @@
 //  - BBD-style chorus (I / II / I+II) or 3-phase string ensemble, drive, reverb (spring / plate / hall, pre-delay, tone, low cut)
 //  - Delay: ping-pong / stereo / mono, tempo sync, high / low cut in the feedback, tape wow. Each effect can be switched off
 //  - 3-band EQ (low shelf, mid peak, high shelf) and a 4 / 6 / 8-stage stereo phaser with feedback and tempo sync
+//  - Drive: soft / tube / fuzz with a tone tilt. Chorus: rate, depth and mix on top of each mode's own settings
 //  - Order: drive -> EQ -> phaser -> chorus -> delay -> reverb
 #include "Params.h"
 #include <algorithm>
@@ -71,6 +72,7 @@ public:
         eqActive = phOn = false;
         std::fill (std::begin (eqLast), std::end (eqLast), 1.0e9f);  // サンプルレートが変わっても係数を作り直す
         phPh = 0.0f;
+        tubeZ[0] = tubeZ[1] = tiltZ[0] = tiltZ[1] = 0.0f;
         rv.clear();
         rvOn = false;
     }
@@ -184,7 +186,32 @@ public:
             float y = L - dc[0] + 0.9975f * dc[1]; dc[0] = L; dc[1] = y; L = y;
             y = R - dc[2] + 0.9975f * dc[3]; dc[2] = R; dc[3] = y; R = y;
 
-            if (p[pid::fxDrv] > 0.5f && p[pid::drv] > 0.001f) { L = th (L * dd) * dn2; R = th (R * dd) * dn2; }
+            if (p[pid::fxDrv] > 0.5f && p[pid::drv] > 0.001f)
+            {
+                // Soft (tanh, as before) / Tube (biased, even harmonics, DC removed) / Fuzz (hard, nearly square)
+                const int type = (int) p[pid::drt];
+                if (type == 0) { L = th (L * dd) * dn2; R = th (R * dd) * dn2; }
+                else if (type == 1)
+                {
+                    constexpr float bias = 0.3f;
+                    const float t0 = th (bias);
+                    L = (th (L * dd + bias) - t0) * dn2; R = (th (R * dd + bias) - t0) * dn2;
+                    tubeZ[0] += (L - tubeZ[0]) * tubeC; L -= tubeZ[0];
+                    tubeZ[1] += (R - tubeZ[1]) * tubeC; R -= tubeZ[1];
+                }
+                else
+                {
+                    // ×0.72: about as loud as Soft and Tube across the Amount range (within ~2.5 dB)
+                    auto fuzz = [this] (float x) { const float v = x * dd * 3.0f; return std::copysign (1.0f - std::exp (-std::abs (v)), v) * dn2 * 0.72f; };
+                    L = fuzz (L); R = fuzz (R);
+                }
+                // Tone: tilt around 800 Hz (0 = untouched)
+                if (tiltOn)
+                {
+                    tiltZ[0] += (L - tiltZ[0]) * tiltC; L = tiltZ[0] * tiltLo + (L - tiltZ[0]) * tiltHi;
+                    tiltZ[1] += (R - tiltZ[1]) * tiltC; R = tiltZ[1] * tiltLo + (R - tiltZ[1]) * tiltHi;
+                }
+            }
 
             // EQ（全部 0 dB なら何もしない）
             if (eqActive)
@@ -217,32 +244,32 @@ public:
             if (ch == 4)
             {
                 // string ensemble: three taps, each swept by a slow and a fast LFO, 120 degrees apart
-                eph1 += 0.6f / sr; if (eph1 >= 1.0f) eph1 -= 1.0f;
-                eph2 += 5.9f / sr; if (eph2 >= 1.0f) eph2 -= 1.0f;
+                eph1 += 0.6f * chRate / sr; if (eph1 >= 1.0f) eph1 -= 1.0f;
+                eph2 += 5.9f * chRate / sr; if (eph2 >= 1.0f) eph2 -= 1.0f;
                 cb[cw] = (L + R) * 0.5f;
                 float t[3];
                 for (int k = 0; k < 3; ++k)
                 {
                     const float ph = (float) k / 3.0f;
-                    const float d = 0.0062f + 0.0011f * std::sin (2.0f * pi * (eph1 + ph)) + 0.00013f * std::sin (2.0f * pi * (eph2 + ph));
+                    const float d = 0.0062f + 0.0011f * chDepth * std::sin (2.0f * pi * (eph1 + ph)) + 0.00013f * chDepth * std::sin (2.0f * pi * (eph2 + ph));
                     t[k] = rd (cb, cw, d * sr, 4095);
                 }
                 cw = (cw + 1) & 4095;
                 c1 += (t[0] + 0.5f * t[1] - c1) * 0.5f; c2 += (t[2] + 0.5f * t[1] - c2) * 0.5f;
-                L = L * 0.6f + c1 * 0.55f; R = R * 0.6f + c2 * 0.55f;
+                L = L * 0.6f * chDry + c1 * 0.55f * chWet; R = R * 0.6f * chDry + c2 * 0.55f * chWet;
             }
             else if (ch > 0)
             {
                 static constexpr float rate[4] = { 0.0f, 0.513f, 0.863f, 9.75f };
                 static constexpr float dep[4]  = { 0.0f, 0.0019f, 0.0021f, 0.0004f };
-                cph += rate[ch] / sr; if (cph >= 1.0f) cph -= 1.0f;
+                cph += rate[ch] * chRate / sr; if (cph >= 1.0f) cph -= 1.0f;
                 const float tri = 1.0f - 4.0f * std::abs (cph - 0.5f);
                 cb[cw] = (L + R) * 0.5f;
-                const float w1 = rd (cb, cw, (0.0057f + dep[ch] * tri) * sr, 4095);
-                const float w2 = rd (cb, cw, (0.0057f - dep[ch] * tri) * sr, 4095);
+                const float w1 = rd (cb, cw, (0.0057f + dep[ch] * chDepth * tri) * sr, 4095);
+                const float w2 = rd (cb, cw, (0.0057f - dep[ch] * chDepth * tri) * sr, 4095);
                 cw = (cw + 1) & 4095;
                 c1 += (w1 - c1) * 0.5f; c2 += (w2 - c2) * 0.5f;
-                L = (L + c1) * 0.75f; R = (R + c2) * 0.75f;
+                L = (L * chDry + c1 * chWet) * 0.75f; R = (R * chDry + c2 * chWet) * 0.75f;
             }
 
             // Delay. Off skips it; turning it back on starts from silence (like the reverb)
@@ -521,6 +548,10 @@ private:
     float lph = 0, lv = 0, sh = 0, lpv = 0, lfv = 0, lpwv = 0, lav = 0;
     uint32_t tick = 0, ageCounter = 0, rng = 0x9E3779B9u;
     float dd = 1, dn2 = 1;
+    // drive: Tube's DC removal, Tone's tilt; chorus: rate / depth multipliers and dry / wet (1 / 1 = as before)
+    float tubeZ[2] {}, tubeC = 0, tiltZ[2] {}, tiltC = 0, tiltLo = 1, tiltHi = 1;
+    bool tiltOn = false;
+    float chRate = 1, chDepth = 1, chDry = 1, chWet = 1;
 
     // EQ: three biquads (RBJ), transposed direct form II, left and right
     struct Biquad
@@ -689,6 +720,18 @@ private:
         }
         updateEq();
         updatePhaser (dt);
+        {
+            tubeC = 1.0f - std::exp (-2.0f * pi * 10.0f / sr);
+            const float tone = p[pid::drn];
+            tiltOn = std::abs (tone) > 0.001f;
+            tiltC = 1.0f - std::exp (-2.0f * pi * 800.0f / sr);
+            tiltHi = std::pow (10.0f, tone * 6.0f / 20.0f);
+            tiltLo = 1.0f / tiltHi;
+            chRate = std::exp2 (2.0f * p[pid::chR]);   // 0 → exactly 1
+            chDepth = p[pid::chD];                       // 1 → as before
+            chDry = 2.0f * (1.0f - p[pid::chM]);         // Mix 0.5 → 1 / 1
+            chWet = 2.0f * p[pid::chM];
+        }
         lph += p[pid::lr] * dt;
         bool wrapped = false;
         if (lph >= 1.0f) { lph -= 1.0f; wrapped = true; }

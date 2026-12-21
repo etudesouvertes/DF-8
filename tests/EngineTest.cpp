@@ -170,7 +170,8 @@ static const float defs[pid::NUM] = {
     0,0,1400,.2f,.3f,.4f,.5f,.3f,0,20, .003f,.45f,.3f,.4f, .003f,.5f,.8f,.35f,.5f,
     0,0,0,0,0, 0,0,5,0,0,0,0,0, 0,.3f,0,.35f,.5f,2, 0,.1f,.35f,.35f,0, 1,2,0, .7f,
     0,0,3291,20,0, 0,0,20, 1,1,1,1,
-    0,0,1000,0, 0,0,.5f,.7f,.3f,.5f, 0,0 };  // EQ・フェイザー（初期値はオフ）  // ディレイ・リバーブの追加分とエフェクトのオン / オフ
+    0,0,1000,0, 0,0,.5f,.7f,.3f,.5f, 0,0,
+    0,0, 0,1,.5f };  // EQ・フェイザー（初期値はオフ）、ドライブの Type・Tone、コーラスの Rate・Depth・Mix  // ディレイ・リバーブの追加分とエフェクトのオン / オフ
 
 struct Case { const char* name; std::initializer_list<std::pair<int, float>> v; };
 
@@ -202,6 +203,11 @@ int main()
         { "eq boost everything", { {fxEq,1},{eqLo,12},{eqMid,12},{eqMf,3000},{eqHi,12},{drv,1} } },
         { "phaser 8 stage fb .9", { {fxPha,1},{phSt,2},{phF,.9f},{phD,1},{phM,1},{phR,10} } },
         { "phaser 4 stage sync", { {fxPha,1},{phS,3},{phD,.5f},{phM,.5f},{cho,4} } },
+        { "drive tube dark", { {drv,1},{drt,1},{drn,-1} } },
+        { "drive fuzz bright", { {drv,1},{drt,2},{drn,1},{o1o,0},{sub,1} } },
+        { "chorus I+II fast deep wet", { {cho,3},{chR,1},{chD,2},{chM,1} } },
+        { "ensemble slow deep", { {cho,4},{chR,-1},{chD,2},{chM,.8f} } },
+        { "chorus II dry only", { {cho,2},{chM,0},{chD,0} } },
         { "all effects off", { {fxDrv,0},{fxCho,0},{fxDly,0},{fxRev,0},{drv,1},{cho,3},{dmx,1},{rvm,1} } },
     };
     const double sr = 48000;

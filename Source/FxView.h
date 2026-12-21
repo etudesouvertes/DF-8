@@ -36,11 +36,11 @@ public:
         auto db = [&val] (int index) { const float v = val (index); return std::abs (v) < 0.05f ? juce::String ("0") : (v > 0 ? "+" : "") + juce::String (v, 1); };
         switch (i)
         {
-            case 0: return val (pid::drv) > 0.001f ? text (pid::drv) : juce::String ("0% (none)");
+            case 0: return val (pid::drv) > 0.001f ? text (pid::drt) + "  " + text (pid::drv) : juce::String ("0% (none)");
             case 1: return "L " + db (pid::eqLo) + "  M " + db (pid::eqMid) + "  H " + db (pid::eqHi);
             case 2: return text (pid::phSt).upToFirstOccurrenceOf (" ", false, false) + "-stage  "
                            + (val (pid::phS) > 0.5f ? text (pid::phS) : text (pid::phR)) + "  Mix " + text (pid::phM);
-            case 3: return text (pid::cho);
+            case 3: return val (pid::cho) > 0.5f ? text (pid::cho) + "  " + text (pid::chR) + "  Mix " + text (pid::chM) : text (pid::cho);
             case 4: return text (pid::dmd) + "  " + (val (pid::dsy) > 0.5f ? text (pid::dsy) : text (pid::dt)) + "  Mix " + text (pid::dmx);
             default: return text (pid::rvt) + "  " + text (pid::rvd) + "  Mix " + text (pid::rvm);
         }
