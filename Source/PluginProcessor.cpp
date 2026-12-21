@@ -166,6 +166,7 @@ void DF8Processor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     for (int i = 0; i < pid::NUM; ++i) engine.p[i] = raw[(size_t) i]->load();
     engine.prepare (sampleRate);
+    scopeTap.sampleRate.store (sampleRate);
     temp.setSize (2, juce::jmax (1, samplesPerBlock));
     keyboardState.reset();
 }
@@ -213,9 +214,7 @@ void DF8Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
         buffer.addFrom (0, 0, R, n, 0.5f);
     }
 
-    int w = scopePos.load (std::memory_order_relaxed);
-    for (int i = 0; i < n; ++i) { scope[w] = 0.5f * (L[i] + R[i]); w = (w + 1) & (scopeSize - 1); }
-    scopePos.store (w, std::memory_order_release);
+    scopeTap.push (L, R, n);
     for (int i = 0; i < df8::Engine::N; ++i) voiceStates[i].store (engine.voiceState (i), std::memory_order_relaxed);
 }
 
@@ -478,6 +477,7 @@ void DF8Processor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("voiceModified", isVoiceModified(), nullptr);
     state.setProperty ("factoryProgram", currentProgram.load(), nullptr);
     state.setProperty ("miniKeyboard", miniKeyboardShown.load(), nullptr);
+    state.setProperty ("miniScope", miniScopeShown.load(), nullptr);
     if (auto xml = state.createXml()) copyXmlToBinary (*xml, destData);
 }
 
@@ -496,6 +496,7 @@ void DF8Processor::setStateInformation (const void* data, int sizeInBytes)
             if (vt.hasProperty ("uiScale"))
                 uiScale = (float) vt.getProperty ("uiScale");
             miniKeyboardShown = (bool) vt.getProperty ("miniKeyboard", defaultMiniKeyboardShown());
+            miniScopeShown = (bool) vt.getProperty ("miniScope", true);
             // 番号だけ戻す（音は保存した値のまま）。後回しの切り替えは取り消す
             cancelPendingUpdate();
             pendingProgram = -1;
@@ -520,7 +521,7 @@ void DF8Processor::setStateInformation (const void* data, int sizeInBytes)
                 info.name = juce::isPositiveAndBelow (old, (int) std::size (oldPresets)) ? oldPresets[old] : "Init";
             }
 
-            for (auto key : { "program", "uiScale", "voiceInfo", "voiceFile", "voiceModified", "factoryProgram", "miniKeyboard" })
+            for (auto key : { "program", "uiScale", "voiceInfo", "voiceFile", "voiceModified", "factoryProgram", "miniKeyboard", "miniScope" })
                 vt.removeProperty (key, nullptr);
             // 前の版の状態に無いパラメーター（あとから足したもの）は初期値に。
             // 書いておかないと replaceState は今の値をそのまま残す

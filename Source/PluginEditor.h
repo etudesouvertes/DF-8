@@ -3,6 +3,7 @@
 #include "LibraryView.h"
 #include "VoiceSaveDialog.h"
 #include "VoiceConfirmDialog.h"
+#include "ScopeView.h"
 
 class DF8Look : public juce::LookAndFeel_V4
 {
@@ -13,16 +14,6 @@ public:
     void drawComboBox (juce::Graphics&, int w, int h, bool down, int bx, int by, int bw, int bh, juce::ComboBox&) override;
     juce::Font getComboBoxFont (juce::ComboBox&) override;
     void positionComboBoxText (juce::ComboBox&, juce::Label&) override;
-};
-
-class Scope : public juce::Component, private juce::Timer
-{
-public:
-    explicit Scope (DF8Processor& p) : proc (p) { startTimerHz (30); }
-    void paint (juce::Graphics&) override;
-private:
-    void timerCallback() override { repaint(); }
-    DF8Processor& proc;
 };
 
 class DF8Editor : public juce::AudioProcessorEditor, private juce::Timer
@@ -37,8 +28,14 @@ public:
 
     static constexpr int kWidth = 1260, kHeight = 604;  // 拡大率 100% の大きさ（Mini Keyboard を隠したとき）
     static constexpr int kKeyboardH = 64, kKeysH = 8 + kKeyboardH;  // 鍵盤の帯（出すと、この分だけ窓が高くなる）
-    int baseHeight() const { return kHeight + (proc.miniKeyboardShown.load() ? kKeysH : 0); }  // 拡大前の高さ
+    static constexpr int kMiniScopeH = 120 + 8;                      // Mini Scope の帯とその上の隙間（同じく）
+    int baseHeight() const  // 拡大前の高さ
+    {
+        return kHeight + (proc.miniKeyboardShown.load() ? kKeysH : 0) + (proc.miniScopeShown.load() ? kMiniScopeH : 0);
+    }
     void setMiniKeyboardShown (bool shown);  // 隠しても鍵盤はキー入力を受け続ける（PC キーボードで弾ける）
+    void setMiniScopeShown (bool shown);     // 画面下の波形とスペクトル（AD-6・BZ-16 と同じ）
+    ScopeView& getMiniScope() { return miniScope; }  // 確認用ツール向け
     static constexpr float kMinScale = 0.6f, kMaxScale = 2.0f;
     void setUiScale (float scale);  // 範囲（と画面の大きさ）に収めて大きさを変える
 
@@ -110,8 +107,8 @@ private:
     juce::Label voiceNameLabel;
     juce::TextButton libraryButton { "Library" }, openButton { "Open" }, saveButton { "Save" }, saveAsButton { "Save As" },
         initButton { "Init" }, undoButton { "Undo" }, redoButton { "Redo" },
-        randomButton { "Random" }, panicButton { "Panic" }, miniKeyboardButton { "Mini Keyboard" };
-    Scope scope;
+        randomButton { "Random" }, panicButton { "Panic" }, miniKeyboardButton { "Mini Keyboard" }, miniScopeButton { "Mini Scope" };
+    ScopeView miniScope;
     juce::MidiKeyboardComponent keyboard;
     juce::Rectangle<int> ledArea, statusArea;
     int lastStates[df8::Engine::N] {};

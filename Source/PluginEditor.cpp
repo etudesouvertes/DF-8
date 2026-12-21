@@ -104,37 +104,8 @@ juce::Label* DF8Look::createSliderTextBox (juce::Slider& s)
 }
 
 //==============================================================================
-void Scope::paint (juce::Graphics& g)
-{
-    const auto b = getLocalBounds().toFloat();
-    g.setColour (col::screen);
-    g.fillRoundedRectangle (b, 8.0f);
-    g.setColour (juce::Colours::white.withAlpha (0.08f));
-    g.drawHorizontalLine (getHeight() / 2, 6.0f, b.getWidth() - 6.0f);
-
-    constexpr int S = DF8Processor::scopeSize, view = 900;
-    const int end = proc.scopePos.load (std::memory_order_acquire);
-    int startIdx = (end - view - 1024 + S) & (S - 1);
-    for (int i = 0; i < 1024; ++i) // trigger on rising zero crossing
-    {
-        const int a = (startIdx + i) & (S - 1), bIdx = (a + 1) & (S - 1);
-        if (proc.scope[a] < 0.0f && proc.scope[bIdx] >= 0.0f) { startIdx = bIdx; break; }
-    }
-    juce::Path p;
-    const float w = b.getWidth() - 12.0f, h = b.getHeight();
-    for (int i = 0; i < view; ++i)
-    {
-        const float xx = 6.0f + w * (float) i / view;
-        const float yy = h * 0.5f - juce::jlimit (-1.0f, 1.0f, proc.scope[(startIdx + i) & (S - 1)]) * h * 0.42f;
-        if (i == 0) p.startNewSubPath (xx, yy); else p.lineTo (xx, yy);
-    }
-    g.setColour (juce::Colour (0xffff5a4a));
-    g.strokePath (p, juce::PathStrokeType (1.8f));
-}
-
-//==============================================================================
 DF8Editor::DF8Editor (DF8Processor& p)
-    : AudioProcessorEditor (&p), proc (p), scope (p),
+    : AudioProcessorEditor (&p), proc (p), miniScope (p.scopeTap, true),
       keyboard (p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard)
 {
     setLookAndFeel (&look);
@@ -249,12 +220,18 @@ DF8Editor::DF8Editor (DF8Processor& p)
     miniKeyboardButton.setTooltip ("Show the keyboard at the bottom (the PC keyboard plays even when it is hidden)");
     miniKeyboardButton.setToggleState (proc.miniKeyboardShown.load(), juce::dontSendNotification);
     miniKeyboardButton.onClick = [this] { setMiniKeyboardShown (! proc.miniKeyboardShown.load()); };
-    for (auto* b : { &libraryButton, &openButton, &saveButton, &saveAsButton, &initButton, &undoButton, &redoButton, &randomButton, &panicButton, &miniKeyboardButton })
+    miniScopeButton.setColour (juce::TextButton::buttonOnColourId, col::ink);
+    miniScopeButton.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
+    miniScopeButton.setTooltip ("Always show the waveform and spectrum at the bottom");
+    miniScopeButton.setToggleState (proc.miniScopeShown.load(), juce::dontSendNotification);
+    miniScopeButton.onClick = [this] { setMiniScopeShown (! proc.miniScopeShown.load()); };
+    for (auto* b : { &libraryButton, &openButton, &saveButton, &saveAsButton, &initButton, &undoButton, &redoButton, &randomButton, &panicButton, &miniKeyboardButton, &miniScopeButton })
     {
         b->setWantsKeyboardFocus (false);
         content.addAndMakeVisible (*b);
     }
-    content.addAndMakeVisible (scope);
+    content.addChildComponent (miniScope);
+    miniScope.setVisible (proc.miniScopeShown.load());
 
     // Save As
     saveDialog.onSave = [this] (const VoiceFile::Info& info, const juce::File& file)
@@ -440,6 +417,8 @@ void DF8Editor::timerCallback()
 
     if (proc.miniKeyboardShown.load() != miniKeyboardButton.getToggleState())  // プロジェクトを読み込んだとき
         setMiniKeyboardShown (proc.miniKeyboardShown.load());
+    if (proc.miniScopeShown.load() != miniScopeButton.getToggleState())
+        setMiniScopeShown (proc.miniScopeShown.load());
 
     // 音色名と「*」（読み込み・保存・編集・元に戻す、DAW のプログラムの切り替えで変わる）
     if (proc.getVoiceVersion() != shownVoiceVersion || proc.isVoiceModified() != shownVoiceModified)
@@ -516,6 +495,15 @@ void DF8Editor::setMiniKeyboardShown (bool shown)
     refreshScaleBox();
     if (isShowing() && ! dialogShowing())
         keyboard.grabKeyboardFocus();
+}
+
+void DF8Editor::setMiniScopeShown (bool shown)
+{
+    proc.miniScopeShown = shown;
+    miniScopeButton.setToggleState (shown, juce::dontSendNotification);
+    miniScope.setVisible (shown);
+    updateSize();
+    refreshScaleBox();
 }
 
 void DF8Editor::saveVoice()
@@ -739,11 +727,13 @@ void DF8Editor::layoutContent()
     // header: 上の段 = 音色名・Library・Undo / Redo、下の段 = 音色ファイルの操作・Random・Panic・拡大率・発音中のボイス
     statusArea = { M + 2, M + 34, 276, 30 };
     const int y1 = M, y2 = M + 34;
-    voiceNameLabel.setBounds (300, y1, 260, 30);
-    libraryButton.setBounds (566, y1 + 1, 84, 28);
-    undoButton.setBounds (656, y1 + 1, 56, 28);
-    redoButton.setBounds (716, y1 + 1, 56, 28);
-    miniKeyboardButton.setBounds (782, y1 + 1, 108, 28);
+    voiceNameLabel.setBounds (300, y1, 340, 30);
+    libraryButton.setBounds (646, y1 + 1, 84, 28);
+    undoButton.setBounds (736, y1 + 1, 56, 28);
+    redoButton.setBounds (796, y1 + 1, 56, 28);
+    // 右端: 画面下の帯の出し入れ（AD-6・BZ-16 と同じく右上に）
+    miniScopeButton.setBounds (W - M - 96, y1 + 1, 96, 28);
+    miniKeyboardButton.setBounds (W - M - 96 - 6 - 112, y1 + 1, 112, 28);
     int hx = 300;
     for (auto [b, w] : { std::pair<juce::Component*, int> { &openButton, 58 }, { &saveButton, 58 }, { &saveAsButton, 74 }, { &initButton, 50 } })
     {
@@ -757,7 +747,6 @@ void DF8Editor::layoutContent()
         hx += w + 4;
     }
     ledArea = { hx + 8, y2 + 9, 8 * 13, 8 };
-    scope.setBounds (906, M, W - M - 906, HEAD - 6);
 
     // Library のページ: 上の 3 段の場所。下の段（VOICE・OUTPUT・REVERB と鍵盤）は残して、選んだ音色をすぐ弾けるように
     library.setBounds (M, M + HEAD + GAP, W - 2 * M, 3 * ROW + 2 * GAP);
@@ -802,10 +791,16 @@ void DF8Editor::layoutContent()
         y += ROW + GAP;
     }
 
-    // 下: 鍵盤の帯（窓の幅いっぱい）。隠したら窓の外に置く（見えないが、キー入力は受ける）
+    // 下: Mini Scope の帯（波形とスペクトル）と鍵盤の帯（どちらも窓の幅いっぱい）
+    if (proc.miniScopeShown.load())
+    {
+        miniScope.setBounds (M, y, avail, kMiniScopeH - GAP);
+        y += kMiniScopeH;
+    }
+    // 鍵盤を隠したら窓の外に置く（見えないが、キー入力は受ける）
     if (proc.miniKeyboardShown.load())
         keyboard.setBounds (M, y, avail, kKeyboardH);
     else
-        keyboard.setBounds (M, kHeight + 10, avail, 1);
+        keyboard.setBounds (M, baseHeight() + 10, avail, 1);
     keyboard.setKeyWidth ((float) avail / 50.0f);  // C1〜C8 の白鍵 50 本
 }

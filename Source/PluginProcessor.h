@@ -2,6 +2,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "SynthEngine.h"
 #include "VoiceFile.h"
+#include "AudioTap.h"
 
 struct ParamDef
 {
@@ -76,15 +77,14 @@ public:
     juce::MidiKeyboardState keyboardState;
 
     // GUI read-out (lock-free)
-    static constexpr int scopeSize = 4096;
-    float scope[scopeSize] {};
-    std::atomic<int> scopePos { 0 };
+    AudioTap scopeTap;  // Mini Scope 用の出力のコピー（左右の平均）
     std::atomic<int> voiceStates[df8::Engine::N] {};
     std::atomic<float> uiScale { 0.0f };  // 画面の拡大率（0 = まだ決めていない）。状態に保存する
     std::atomic<bool> libraryShown { false };  // Library のページを開いているか（画面を作り直しても戻す。保存はしない）
     // 画面下の鍵盤（Mini Keyboard）を出すか。隠しても PC キーボードでは弾ける。プロジェクトに保存する
     std::atomic<bool> miniKeyboardShown { true };
     bool defaultMiniKeyboardShown() const { return wrapperType != wrapperType_VST3; }  // DAW では最初は隠す（BZ-16 と同じ）
+    std::atomic<bool> miniScopeShown { true };  // 画面下の波形とスペクトル（Mini Scope）を出すか。プロジェクトに保存する
 
     static constexpr const char* kStartupVoice = "SEM Brass.df8";  // 起動したときの音色（同梱の音色のファイル名）
 

@@ -234,6 +234,7 @@ void stateTest (const juce::File& root)
     setValue (a, "fr", 0.77f);  // 保存のあとに編集
     a.uiScale = 1.25f;
     a.miniKeyboardShown = ! a.miniKeyboardShown.load();
+    a.miniScopeShown = false;
     juce::MemoryBlock mb;
     a.getStateInformation (mb);
 
@@ -247,6 +248,8 @@ void stateTest (const juce::File& root)
     check ("Window size comes back, history is cleared", std::abs (b.uiScale.load() - 1.25f) < 1.0e-6f && ! b.canUndo());
     check ("Mini Keyboard shown / hidden comes back, and is not left in the parameter state",
            b.miniKeyboardShown.load() == a.miniKeyboardShown.load() && ! b.apvts.state.hasProperty ("miniKeyboard"));
+    check ("Mini Scope shown / hidden comes back, and is not left in the parameter state",
+           ! b.miniScopeShown.load() && ! b.apvts.state.hasProperty ("miniScope"));
     check ("The .df8 file is not read again (the project keeps its own values)", std::abs (value (b, "fr") - 0.77f) < 1.0e-4f);
 
     // 前の版の状態（Ring が無い）を読むと、Ring は今の値のままでなく初期値の 0 に
@@ -444,6 +447,7 @@ void editorTest (const juce::File& root)
     auto& ed = dynamic_cast<DF8Editor&> (*editor);
     // Mini Keyboard: 出すと鍵盤の帯の分だけ窓が高くなり、隠すと元の高さに
     ed.setUiScale (1.0f);
+    ed.setMiniScopeShown (false);
     ed.setMiniKeyboardShown (true);
     check ("Mini Keyboard shown: the window is taller by the keyboard strip",
            ed.getHeight() == DF8Editor::kHeight + DF8Editor::kKeysH && ed.getWidth() == DF8Editor::kWidth, juce::String (ed.getHeight()));
@@ -452,7 +456,33 @@ void editorTest (const juce::File& root)
     check ("Mini Keyboard hidden: the window is back to its short height",
            ed.getHeight() == DF8Editor::kHeight && ! p.miniKeyboardShown.load(), juce::String (ed.getHeight()));
     shot (ed, "keyboard_hidden");
+    // Mini Scope: 出すとその帯の分だけ高くなる。音を流すと波形とスペクトルを描く
+    ed.setMiniScopeShown (true);
+    check ("Mini Scope shown: the window is taller by the scope strip",
+           ed.getHeight() == DF8Editor::kHeight + DF8Editor::kMiniScopeH && ed.getMiniScope().isVisible(), juce::String (ed.getHeight()));
     ed.setMiniKeyboardShown (true);
+    check ("Mini Scope and Mini Keyboard shown together",
+           ed.getHeight() == DF8Editor::kHeight + DF8Editor::kMiniScopeH + DF8Editor::kKeysH, juce::String (ed.getHeight()));
+    {
+        std::vector<float> l (4096), r (4096);
+        for (int i = 0; i < 4096 * 5; i += 4096)
+        {
+            for (int k = 0; k < 4096; ++k)
+            {
+                const double t = (double) (i + k) / 48000.0;
+                l[(size_t) k] = (float) (0.4 * std::sin (2.0 * juce::MathConstants<double>::pi * 220.0 * t)
+                                         + 0.15 * std::sin (2.0 * juce::MathConstants<double>::pi * 660.0 * t));
+                r[(size_t) k] = l[(size_t) k];
+            }
+            p.scopeTap.push (l.data(), r.data(), 4096);
+        }
+    }
+    check ("Mini Scope draws the output it is given", ed.getMiniScope().refreshForTest());
+    shot (ed, "mini_scope");
+    ed.setMiniScopeShown (false);
+    check ("Mini Scope hidden: back to the height with the keyboard only",
+           ed.getHeight() == DF8Editor::kHeight + DF8Editor::kKeysH && ! ed.getMiniScope().isVisible() && ! p.miniScopeShown.load(), juce::String (ed.getHeight()));
+    ed.setMiniScopeShown (true);
     ed.setLibraryShown (true);
     auto& lib = ed.getLibrary();
     check ("Opening the page reads the folder", lib.getNumShown() == 8, juce::String (lib.getNumShown()));
