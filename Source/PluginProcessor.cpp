@@ -108,6 +108,9 @@ const std::array<ParamDef, pid::NUM>& paramDefs()
         { "chR",  "Chorus Rate",     PD::Lin, -1, 1, 0, 0, "rate", {} },        // モードごとの速さに ×1/4〜×4
         { "chD",  "Chorus Depth",    PD::Lin, 0, 2, 1, 0, "pct", {} },          // モードごとの深さに 0〜200%
         { "chM",  "Chorus Mix",      PD::Lin, 0, 1, .5f, 0, "pct", {} },        // 50% = 前と同じ（元の音と揺れた音が半分ずつ）
+        // Osc B の固定（Off で鍵を追わず、Freq の高さで鳴る。リングモジュレーター・Poly Mod・Sync 用）
+        { "o2k",  "Osc B Key",       PD::Choice, 0, 1, 1, 1, "", offOn },
+        { "o2hz", "Osc B Freq",      PD::Exp, .5f, 8000, 220, 0, "hz", {} },
         // アルペジエーター（あとから足した。古い .df8 では Off）
         { "arpOn",    "Arp On",       PD::Choice, 0, 1, 0, 1, "", offOn },
         { "arpMode",  "Arp Mode",     PD::Choice, 0, 5, 0, 1, "", { "Up", "Down", "Up/Down", "Played", "Random", "Chord" } },
@@ -549,6 +552,7 @@ void DF8Processor::randomiseValues()
     setParam (o2o, (float) (1 + r.nextInt (3)));
     setParam (o2s, f() < .5f ? 0.0f : (float) std::array<int, 5> { -5, 3, 5, 7, 12 }[(size_t) r.nextInt (5)]);
     setParam (o2f, f() * 30 - 15);
+    setParam (o2k, 1);  // 固定のままだと、どの鍵でも音程が合わない音色ばかりになる
     setParam (o1l, .5f + f() * .5f); setParam (o2l, f()); setParam (o3l, f() < .5f ? 0 : f() * .6f);
     setParam (sub, f() < .6f ? 0 : f() * .6f); setParam (noise, f() < .8f ? 0 : f() * .3f);
     setParam (ring, f() < .8f ? 0 : f() * .6f);

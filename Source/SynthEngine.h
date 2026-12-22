@@ -1,6 +1,7 @@
 #pragma once
 // DF-8 DSP engine: 8-voice virtual analog, 2x oversampled.
 //  - PolyBLEP oscillators (saw / pulse / tri / saw+pulse / sine), sub, noise, hard sync
+//  - Osc B can leave the keyboard and run at a fixed frequency (0.5 Hz - 8 kHz), for the ring modulator, Poly Mod and sync
 //  - Zero-delay-feedback Moog-style ladder (24/12 dB) with tanh input stage
 //  - Oberheim SEM-style TPT state-variable filter, LP-notch-HP morph or BP, saturating integrator
 //  - 12 dB high-pass (no resonance) before the main filter, fixed cutoff
@@ -853,7 +854,7 @@ private:
         using namespace pid;
         switch (i)
         {
-            case o1w: case o1o: case o2w: case o2o: case o2s: case sync: case o3w: case o3o: case ft: case fsm:
+            case o1w: case o1o: case o2w: case o2o: case o2s: case o2k: case sync: case o3w: case o3o: case ft: case fsm:
             case pmF: case pmPW: case pmC: case lw: case lwh: case vm: case dsy: case phS: return true;
             default: return false;
         }
@@ -871,12 +872,12 @@ private:
     static bool isFrequency (int i)
     {
         using namespace pid;
-        return i == fc || i == hpf || i == lr || i == dhc || i == dlc || i == rvl || i == eqMf || i == phR;
+        return i == fc || i == hpf || i == lr || i == dhc || i == dlc || i == rvl || i == eqMf || i == phR || i == o2hz;
     }
 
     void syncDiscrete()
     {
-        for (int i : { pid::o1w, pid::o1o, pid::o2w, pid::o2o, pid::o2s, pid::sync, pid::o3w, pid::o3o, pid::ft, pid::fsm,
+        for (int i : { pid::o1w, pid::o1o, pid::o2w, pid::o2o, pid::o2s, pid::o2k, pid::sync, pid::o3w, pid::o3o, pid::ft, pid::fsm,
                        pid::pmF, pid::pmPW, pid::pmC, pid::lw, pid::lwh, pid::dsy, pid::phS })
             q[i] = p[i];
         if (q[pid::sync] < 0.5f)
@@ -1286,6 +1287,8 @@ private:
         const float n3 = base + (q[pid::o3o] - 2) * 12 + q[pid::o3f] / 100.0f + x.dn[2] * c + x.tol[2] * vin * 0.06f;
         auto inc = [this] (float nn) { return std::min (440.0f * std::exp2 ((nn - 69.0f) / 12.0f) / fs, 0.45f); };
         x.i1 = inc (n1); x.i2 = inc (n2); x.i3 = inc (n3);
+        // Osc B off the keyboard: no bend, glide, LFO or detune either, only the voice's own tolerance and drift
+        if (q[pid::o2k] < 0.5f) x.i2 = q[pid::o2hz] * std::exp2 ((x.dn[1] * c + x.tol[1] * vin * 0.06f) / 12.0f) / fs;
 
         const float vf = 1.0f - q[pid::fvel] + q[pid::fvel] * x.vel;
         const float oc = std::log2 (q[pid::fc]) + q[pid::fenv] * x.fe * 8.0f * vf + q[pid::fkey] * (x.sn - 60.0f) / 12.0f + lfv * fade

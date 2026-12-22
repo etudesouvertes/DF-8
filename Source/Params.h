@@ -25,6 +25,7 @@ enum Id
     fxEq, fxPha,                    // EQ・フェイザーのオン / オフ（初期値はオフ）
     drt, drn,                       // ドライブ: Type・Tone（あとから足した）
     chR, chD, chM,                  // コーラス: Rate・Depth・Mix（あとから足した。初期値はモードごとの前の値のまま）
+    o2k, o2hz,                      // Osc B: Key（鍵を追うか）・Freq（追わないときの周波数）（あとから足した。初期値は追う）
     arpOn, arpMode, arpOct, arpRate, arpLen, arpSwing, arpLatch, arpBpm,
     arpStep,  // ここから拍ごとの値: Velocity ×32、Gate ×32、Octave ×32、Play ×32（arpStepId で番号を出す）
     NUM = arpStep + 4 * kArpSteps

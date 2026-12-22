@@ -122,7 +122,7 @@ DF8Editor::DF8Editor (DF8Processor& p)
     using namespace pid;
     sections = {
         { "OSC A", { o1w, o1o, o1pw, o1l, sub }, {} },
-        { "OSC B", { o2w, o2o, o2s, o2f, o2pw, o2l, sync }, {} },
+        { "OSC B", { o2w, o2o, o2s, o2f, o2k, o2hz, o2pw, o2l, sync }, {} },
         { "OSC C / RING / NOISE", { o3w, o3o, o3f, o3l, ring, noise }, {} },
         { "FILTER", { ft, fsm, fc, fr, fdr, fenv, fkey, fvel, fmo, hpf }, {} },
         { "FILTER ENV", { fa, fd, fs, frl }, {} },
@@ -192,6 +192,8 @@ DF8Editor::DF8Editor (DF8Processor& p)
             const auto& d = defs[(size_t) idx];
             c->choice = d.kind == ParamDef::Choice;
             juce::String name = sections[si].fx ? fxName (idx) : juce::String();
+            if (idx == o2k) name = "Key";
+            if (idx == o2hz) name = "Freq";
             if (name.isEmpty())
                 name = idx < (int) std::size (shortNames) ? juce::String (shortNames[idx]) : juce::String (d.name);
             c->label = std::make_unique<juce::Label> ("", name);
@@ -622,12 +624,15 @@ void DF8Editor::updateEffectDimming()
     auto on = [this] (int index) { return proc.apvts.getRawParameterValue (paramDefs()[(size_t) index].id)->load() > 0.5f; };
     const bool drive = on (pid::fxDrv), chorus = on (pid::fxCho), delay = on (pid::fxDly), reverb = on (pid::fxRev);
     const bool eqOn = on (pid::fxEq), phaser = on (pid::fxPha);
+    const bool keyed = on (pid::o2k);  // Osc B: 鍵を追うときは Freq が、固定のときは Octave・Semi・Fine が効かない
     const bool synced = on (pid::dsy), phaserSynced = on (pid::phS);
     for (auto& c : controls)
     {
         bool active = true;
         switch (c->index)
         {
+            case pid::o2hz: active = ! keyed; break;
+            case pid::o2o: case pid::o2s: case pid::o2f: active = keyed; break;
             case pid::drv: case pid::drt: case pid::drn: active = drive; break;
             case pid::cho: active = chorus; break;
             case pid::chR: case pid::chD: case pid::chM: active = chorus && proc.apvts.getRawParameterValue ("cho")->load() > 0.5f; break;
@@ -913,7 +918,17 @@ void DF8Editor::layoutRows (const std::vector<std::vector<int>>& rows, int y, bo
     const int rowH = compact ? kCompactRow : ROW, knobH = compact ? 54 : 70, top = compact ? 18 : 22;
     const int avail = W - 2 * M;
     // メニューはノブより幅を取る（「Ladder 24」などが切れないように）
-    auto weight = [] (int idx) { return paramDefs()[(size_t) idx].kind == ParamDef::Choice ? kChoiceWeight : 1.0f; };
+    // 1段目はメニューが多いので、字の長さに合わせて幅を配分する（「Saw+Pulse」は広く、On / Off は狭く）
+    auto weight = [] (int idx)
+    {
+        switch (idx)
+        {
+            case pid::o1w: case pid::o2w: case pid::o3w: return 1.85f;
+            case pid::o1o: case pid::o2o: case pid::o3o: return 1.35f;
+            case pid::o2k: case pid::sync:               return 1.25f;
+            default: return paramDefs()[(size_t) idx].kind == ParamDef::Choice ? kChoiceWeight : 1.0f;
+        }
+    };
     for (const auto& row : rows)
     {
         float units = 0.0f;

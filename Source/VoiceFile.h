@@ -57,6 +57,7 @@ inline bool isAddedLater (const juce::String& paramId)
         "eqLo", "eqMid", "eqMf", "eqHi", "fxEq", // EQ
         "phSt", "phS", "phR", "phD", "phF", "phM", "fxPha",  // フェイザー
         "drt", "drn", "chR", "chD", "chM",       // ドライブの Type・Tone、コーラスの Rate・Depth・Mix
+        "o2k", "o2hz",                           // Osc B の Key・Freq
     };
     return later.contains (paramId)
         || paramId.startsWith ("arp");  // アルペジエーター

@@ -218,7 +218,7 @@ static const float defs[pid::NUM] = {
     0,0,0,0,0, 0,0,5,0,0,0,0,0, 0,.3f,0,.35f,.5f,2, 0,.1f,.35f,.35f,0, 1,2,0, .7f,
     0,0,3291,20,0, 0,0,20, 1,1,1,1,
     0,0,1000,0, 0,0,.5f,.7f,.3f,.5f, 0,0,
-    0,0, 0,1,.5f };  // EQ・フェイザー（初期値はオフ）、ドライブの Type・Tone、コーラスの Rate・Depth・Mix  // ディレイ・リバーブの追加分とエフェクトのオン / オフ
+    0,0, 0,1,.5f, 1,220 };  // EQ・フェイザー（初期値はオフ）、ドライブの Type・Tone、コーラスの Rate・Depth・Mix  // ディレイ・リバーブの追加分とエフェクトのオン / オフ
 
 struct Set { int id; float value; };  // つまみ 1 つの設定
 
@@ -294,6 +294,7 @@ struct EngineTestAccess  // 音源の中をのぞく（SynthEngine.h の friend�
     static int& reverbPosition (Engine& e) { return e.rv.w; }
     static int note (const Engine& e, int voice) { return e.v[(size_t) voice].n; }
     static float pitch (const Engine& e, int voice) { return e.v[(size_t) voice].i1; }
+    static float pitchB (const Engine& e, int voice) { return e.v[(size_t) voice].i2; }
     static int playing (const Engine& e, int note)  // その鍵を押さえているボイス
     {
         for (int i = 0; i < Engine::N; ++i) if (e.voiceState (i) == 2 && e.v[(size_t) i].n == note) return i;
@@ -567,6 +568,37 @@ static bool situationTests()
         return std::abs (v[1] - v[0]) < 1.0;
     });
 
+    // Osc B を固定（Key Off）: どの鍵でも、ベンド・LFO・Unison Detune がかかっても、Freq の高さのまま。Key On に戻せば鍵を追う
+    add ("osc B off the keyboard stays at its frequency", [] (std::string& detail)
+    {
+        double worst = 0;
+        for (int mode = 0; mode < 3; ++mode)
+            for (float hz : { .5f, 220.0f, 8000.0f })
+            {
+                Take t ({ { vm, (float) mode }, { o2k, 0 }, { o2hz, hz }, { vin, 0 }, { ud, 1 }, { lp, 1 }, { gl, .5f }, { o2s, 7 } });
+                t.e->setBend (1);
+                t.on ({ 40 }); t.run (0.1); t.on ({ 80 }); t.run (0.1);
+                for (int i = 0; i < (mode == 1 ? 8 : mode == 0 ? 2 : 1); ++i)
+                    worst = std::max (worst, std::abs (df8::EngineTestAccess::pitchB (*t.e, i) * 96000.0 / hz - 1.0));
+            }
+        Take k ({ { o2k, 0 }, { vin, 0 }, { o2f, 0 } });
+        k.on ({ 72 }); k.run (0.05); k.e->p[o2k] = 1; k.run (0.05);
+        const double back = df8::EngineTestAccess::pitchB (*k.e, 0) * 96000.0;
+        detail = text ("off by %.4f%%, back on: %.1f Hz", worst * 100, back);
+        return worst < 1.0e-4 && std::abs (back - 2 * kC4) < 0.1;
+    });
+    // リングモジュレーターの和と差: A = C4（三角波）、B = 100 Hz 固定なら、161.6 Hz と 361.6 Hz だけが出て、元の音程は消える
+    add ("ring mod with a fixed osc B gives sum and difference", [] (std::string& detail)
+    {
+        Take t ({ { o1w, 2 }, { o1l, 0 }, { o2w, 2 }, { o2l, 0 }, { ring, 1 }, { o2k, 0 }, { o2hz, 100 }, { fc, 20000 }, { fr, 0 }, { fenv, 0 },
+                  { fdr, 0 }, { drv, 0 }, { vin, 0 }, { as, 1 } });
+        t.on ({ 60 }); t.run (1.2);
+        auto at = [&] (double hz) { return dB (partial (t.L, t.at (0.2), t.at (1.2), hz, 48000)); };
+        const double low = at (kC4 - 100), high = at (kC4 + 100), key = at (kC4);
+        detail = text ("%.1f and %.1f dB", low, high) + text (", the key %.1f dB", key);
+        return low > -40 && std::abs (low - high) < 2.0 && key < low - 30;
+    });
+
     // Poly Mod の Osc B → PW A
     add ("poly mod: osc B moves the pulse width", [] (std::string& detail)
     {
@@ -775,6 +807,8 @@ int main()
         { "unison drive chorus delay", { {vm,1},{drv,1},{cho,3},{dmx,1},{dfb,.95f},{fdr,1} } },
         { "mono glide", { {vm,2},{gl,.3f} } },
         { "ring mod", { {ring,1},{o2s,5},{o2f,23},{o1l,0},{o2l,0} } },
+        { "ring mod, osc B at 0.5 Hz", { {ring,1},{o2k,0},{o2hz,.5f},{o1l,.3f} } },
+        { "fixed osc B 8 kHz, polymod + sync", { {ring,1},{o2k,0},{o2hz,8000},{sync,1},{pmO2,1},{pmF,1},{pmPW,1},{pmC,1},{sub,1} } },
         { "ensemble", { {cho,4},{aa,.3f} } },
         { "hpf 800 Hz", { {hpf,800},{o1o,0},{sub,1} } },
         { "lfo delay + tremolo", { {lw,1},{lr,6},{lp,.3f},{lf,.3f},{lpw,.4f},{ldl,.8f},{la,1} } },

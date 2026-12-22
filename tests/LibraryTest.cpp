@@ -154,7 +154,7 @@ void fileFormatTest (const juce::File& root)
             ++badFactory;
     }
     check ("Every factory voice has all values, a category, and a file name matching its name",
-           badFactory == 0 && FactoryVoices::embedded().size() == 246, juce::String (badFactory) + " bad");
+           badFactory == 0 && FactoryVoices::embedded().size() == 254, juce::String (badFactory) + " bad");
 
     // アルペジエーターを入れた同梱の音色（名前が DF Arp で始まり、タグ Arp が付いている）
     int arpVoices = 0, arpMismatch = 0;
@@ -273,6 +273,25 @@ void fileFormatTest (const juce::File& root)
         const bool ok = p.loadVoice (noRing, msg);
         check ("Ring is saved, and a file without it loads with Ring 0 and no warning",
                hadRing && ok && value (p, "ring") == 0.0f && ! msg.contains ("missing"), msg);
+    }
+
+    // Osc B の Key・Freq: 保存して戻り、前の版のファイルに無ければ鍵を追う。Random も鍵を追う音色を作る
+    {
+        const auto fixed = root.getChildFile ("Fixed B.df8");
+        VoiceFile::Info fi;
+        fi.name = "Fixed B";
+        setValue (p, "o2k", 0);
+        setValue (p, "o2hz", 0.5f);
+        p.saveVoice (fixed, fi, msg);
+        p.randomise();
+        const bool random = value (p, "o2k") > 0.5f;
+        const bool kept = p.loadVoice (fixed, msg) && value (p, "o2k") < 0.5f && std::abs (value (p, "o2hz") - 0.5f) < 1.0e-3f;
+        auto v = juce::JSON::parse (fixed.loadFileAsString());
+        for (const char* id : { "o2k", "o2hz" }) v["params"].getDynamicObject()->removeProperty (id);
+        fixed.replaceWithText (juce::JSON::toString (v));
+        const bool ok = p.loadVoice (fixed, msg);
+        check ("Osc B Key and Freq are saved; a file without them, and Random, follow the keyboard",
+               random && kept && ok && value (p, "o2k") > 0.5f && ! msg.contains ("missing"), msg);
     }
 
     // 元に戻す: 読み込みは 1 回分で、音色名とファイルも戻る
@@ -849,6 +868,11 @@ void editorTest (const juce::File& root)
     check ("Closing the Library page hides it", ! ed.isLibraryShown() && ! p.libraryShown.load());
     ed.updateVoiceLabel();
     shot (ed, "synth");
+    // いちばん長い字（Saw+Pulse）と、Key を切った Osc B
+    setValue (p, "o1w", 3);
+    setValue (p, "o2k", 0);
+    ed.refreshForTool();
+    shot (ed, "synth_fixed_b");
 
     p.editorBeingDeleted (editor.get());
     editor.reset();
