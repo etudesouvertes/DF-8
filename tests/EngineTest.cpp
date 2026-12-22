@@ -1,7 +1,11 @@
 // Offline engine check: renders each filter model and voice mode, reports peak/RMS/NaN and CPU speed.
 #include "../Source/SynthEngine.h"
 #include "../Source/Arpeggiator.h"
+#include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <initializer_list>
+#include <utility>
 #include <cstdio>
 #include <vector>
 
@@ -175,6 +179,66 @@ static const float defs[pid::NUM] = {
 
 struct Case { const char* name; std::initializer_list<std::pair<int, float>> v; };
 
+// つまみ・スイッチを鳴らしながら変えても段差（プチッ）が出ないか。暗い持続音（いちばん目立つ）で、変えてからの 0.45 秒の
+// 2 階差分の山を、変える前・落ち着いた後の山と比べる（+6 dB を超えたら失敗）。そのあと値がきちんと設定に落ち着くか
+static bool smoothTests()
+{
+    using namespace pid;
+    using PV = std::initializer_list<std::pair<int, float>>;
+    struct Case { const char* name; PV base; PV change; };
+    const Case cases[] = {
+        { "volume jump",              { {vol,.2f} }, { {vol,1} } },
+        { "drive on",                 { {drv,.4f},{fxDrv,0} }, { {fxDrv,1} } },
+        { "drive type soft -> tube",  { {drv,.4f} }, { {drt,1} } },
+        { "drive tone jump",          { {drv,.4f},{drn,-1} }, { {drn,1} } },
+        { "eq on",                    { {eqLo,12},{eqMid,-12},{eqHi,12} }, { {fxEq,1} } },
+        { "eq mid freq jump",         { {fxEq,1},{eqMid,12},{eqMf,200} }, { {eqMf,8000} } },
+        { "phaser stages 4 -> 8",     { {fxPha,1},{phSt,0} }, { {phSt,2} } },
+        { "chorus I+II -> ensemble",  { {cho,3} }, { {cho,4} } },
+        { "chorus mix jump",          { {cho,3},{chM,0} }, { {chM,1} } },
+        { "delay off",                { {dmx,.5f},{dfb,.6f},{dt,.3f} }, { {fxDly,0} } },
+        { "delay mode stereo -> mono",{ {dmx,.5f},{dfb,.6f},{dt,.3f},{dmd,1} }, { {dmd,2} } },
+        { "delay mix jump",           { {dmx,0},{dfb,.6f},{dt,.3f} }, { {dmx,1} } },
+        { "reverb on",                { {rvm,.5f},{fxRev,0} }, { {fxRev,1} } },
+        { "reverb plate -> hall",     { {rvm,.5f},{rvt,1} }, { {rvt,2} } },
+        { "reverb mix jump",          { {rvm,0} }, { {rvm,1} } },
+        { "program change",           { {drv,.1f},{dmx,.3f},{rvm,.25f},{cho,3} },
+                                      { {drv,.6f},{drt,1},{dmx,.5f},{dmd,1},{rvm,.5f},{rvt,1},{cho,4},{fxEq,1},{eqLo,4},{eqHi,-3},{vol,.5f},{fr,.4f},{o2l,.2f} } },
+    };
+    const double sr = 48000;
+    const int B = 512, t0 = B * 300, len = t0 + B * 200;
+    std::vector<float> L ((size_t) len), R ((size_t) len);
+    bool ok = true;
+    for (const auto& c : cases)
+    {
+        df8::Engine e;
+        for (int i = 0; i < NUM; ++i) e.p[i] = defs[i];
+        e.p[fc] = 250; e.p[fr] = 0; e.p[fenv] = 0; e.p[aa] = .05f; e.p[as] = 1; e.p[vin] = 0;
+        for (auto [k, v] : c.base) e.p[k] = v;
+        e.prepare (sr);
+        for (int n : { 48, 55, 60, 64 }) e.noteOn (n, .8f);
+        for (int pos = 0; pos < len; pos += B)
+        {
+            if (pos == t0) for (auto [k, v] : c.change) e.p[k] = v;
+            e.render (L.data() + pos, R.data() + pos, B);
+        }
+        auto peak = [&] (int a, int b)
+        {
+            float m = 0;
+            for (int i = a; i < b; ++i)
+                m = std::max ({ m, std::abs (L[(size_t) i] - 2 * L[(size_t) i - 1] + L[(size_t) i - 2]),
+                                   std::abs (R[(size_t) i] - 2 * R[(size_t) i - 1] + R[(size_t) i - 2]) });
+            return m;
+        };
+        const float steady = std::max (peak (t0 - (int) sr / 2, t0), peak (t0 + (int) sr / 2, t0 + (int) sr));
+        const double db = 20.0 * std::log10 (peak (t0, t0 + (int) (sr * 0.45)) / steady);
+        const bool pass = db < 6.0 && e.isSettled();
+        ok &= pass;
+        std::printf ("smooth: %-26s %+6.1f dB  %s  %s\n", c.name, db, e.isSettled() ? "settled" : "STILL MOVING", pass ? "ok" : "FAIL");
+    }
+    return ok;
+}
+
 int main()
 {
     using namespace pid;
@@ -245,5 +309,6 @@ int main()
     }
     std::printf ("8 voices, 2x oversampled: %.1fx realtime on one core\n", renderedSec / totalSec);
     ok &= arpTests();
+    ok &= smoothTests();
     return ok ? 0 : 1;
 }
