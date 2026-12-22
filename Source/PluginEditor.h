@@ -58,6 +58,10 @@ public:
     void setFxShown (bool shown);
     bool isFxShown() const { return fxFlow.isVisible(); }
     FxFlow& getFxFlow() { return fxFlow; }  // 確認用ツール向け
+    // Mod のページ。上の 3 段の場所に、LFO 1・LFO 2・アフタータッチ・Poly Mod をまとめて開く
+    void setModShown (bool shown);
+    bool isModShown() const { return touchMeter.isVisible(); }
+    juce::ComboBox& getTuneBox() { return tuneBox; }  // 確認用ツール向け
     void saveVoice();     // 上書き保存。ファイルがない・Factory の音色なら Save As
     void saveVoiceAs();
     void openVoiceFile(); // ファイルを選ぶ画面
@@ -103,10 +107,12 @@ private:
         juce::String title;
         std::vector<int> params;
         juce::Rectangle<int> bounds;
-        bool fx = false;               // FX のページの段（ページを開いたときだけ出す）
+        int page = 0;                  // 0 = いつもの段、1 = FX のページ、2 = Mod のページ（ページを開いたときだけ出す）
         std::vector<Control*> ctrl {};  // この段のつまみ（params と同じ順）
     };
-    static constexpr int kMainSections = 11;    // sections の頭から 11 段がいつもの 4 段。その後ろが FX のページの段
+    static constexpr int kMainSections = 11;    // sections の頭から 11 段がいつもの 4 段。その後ろが FX と Mod のページの段
+    static constexpr int kModSections = kMainSections + 6;  // ここから Mod のページの段
+    bool isPageShown (int page) const { return page == 1 ? isFxShown() : page == 2 ? isModShown() : true; }
     static constexpr int kLibrarySections = 8;  // Library・Arp・FX のページでは、上の 3 段（VOICE の段より前）を覆う。Scope のページは全部の段
     void updatePageCover();  // ページで覆う段のつまみを隠す・戻す
     // 段を横に並べ、つまみを置く。compact = FX のページ（つまみを小さく、段を低く）
@@ -114,7 +120,7 @@ private:
     static constexpr int kFlowH = 72, kCompactRow = 91;  // FX のページ: つながりの帯と、つまみの段の高さ
     void updateEffectDimming();  // 切ったエフェクトのつまみ、Sync 中の Time を薄く
     void closePagesExcept (juce::Component* keep);
-    bool pageCoversTop() const { return library.isVisible() || arpPage.isVisible() || fxFlow.isVisible(); }
+    bool pageCoversTop() const { return library.isVisible() || arpPage.isVisible() || fxFlow.isVisible() || touchMeter.isVisible(); }
 
     void timerCallback() override;
     void setStatus (const juce::String& text);
@@ -137,12 +143,23 @@ private:
     std::vector<std::unique_ptr<Control>> controls;
     juce::Label voiceNameLabel;
     juce::TextButton libraryButton { "Library" }, openButton { "Open" }, saveButton { "Save" }, saveAsButton { "Save As" },
-        initButton { "Init" }, undoButton { "Undo" }, redoButton { "Redo" }, scopeButton { "Scope" }, arpButton { "Arp" }, fxButton { "FX" },
+        initButton { "Init" }, undoButton { "Undo" }, redoButton { "Redo" }, scopeButton { "Scope" }, arpButton { "Arp" }, fxButton { "FX" }, modButton { "Mod" },
         randomButton { "Random" }, panicButton { "Panic" }, miniKeyboardButton { "Mini Keyboard" }, miniScopeButton { "Mini Scope" };
     ScopeView miniScope;
     ScopeView scopePage;
     ArpView arpPage;
     FxFlow fxFlow;
+    // Mod のページの TOUCH の段に出す、今のタッチの強さ（鍵盤がアフタータッチを送っているかが分かる）
+    struct TouchMeter final : public juce::Component
+    {
+        float level = 0.0f;
+        void set (float v) { if (std::abs (v - level) > 0.004f || (v == 0.0f && level != 0.0f)) { level = v; repaint(); } }
+        void paint (juce::Graphics&) override;
+    };
+    TouchMeter touchMeter;
+    juce::ComboBox tuneBox;     // 基準ピッチ（A4）
+    float shownTuning = 0.0f;
+    void refreshTuneBox();
     bool shownArpOn = false;
     juce::Rectangle<int> pageArea, scopeArea;  // Library・Scope のページの場所
     juce::MidiKeyboardComponent keyboard;

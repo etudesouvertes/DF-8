@@ -89,6 +89,7 @@ public:
     bool defaultMiniKeyboardShown() const { return wrapperType != wrapperType_VST3; }  // DAW では最初は隠す（BZ-16 と同じ）
     std::atomic<bool> miniScopeShown { true };  // 画面下の波形とスペクトル（Mini Scope）を出すか。プロジェクトに保存する
     std::atomic<bool> fxShown { false };     // FX のページを開いているか（同じく）
+    std::atomic<bool> modShown { false };    // Mod のページを開いているか（同じく）
     std::atomic<bool> arpShown { false };    // Arp のページを開いているか（画面を作り直しても戻す。保存はしない）
     std::atomic<bool> scopeShown { false };  // Scope のページを開いているか（画面を作り直しても戻す。保存はしない）
     std::atomic<bool> scope3D { false };     // Scope のページを 3D で見るか。プロジェクトに保存する
@@ -97,12 +98,20 @@ public:
     std::atomic<int> arpStepShown { -1 };     // 今鳴らしている拍（0〜31）。止まっていれば -1
     std::atomic<float> arpHostBpm { 0.0f };   // DAW のテンポ（分からなければ 0。そのときは Arp Tempo を使う）
     std::atomic<bool> panicWanted { false };  // Panic: 音・余韻・Latch で残した和音を全部止める（次の processBlock で）
+    std::atomic<float> touchShown { 0.0f };   // 今のタッチの強さ（0〜1。Mod のページに出す）
+
+    // 基準ピッチ（A4 の周波数）。音色ではなくプロジェクトの設定なので、音色を切り替えても変わらない。
+    // 固定にした Osc B は動かない。プロジェクトに保存する
+    static constexpr float kMinTuning = 400.0f, kMaxTuning = 480.0f;
+    float getTuning() const { return tuning.load(); }
+    void setTuning (float hz);
     void resetArpSteps();                     // 拍の値を全部初期値に（元に戻すは 1 回分）
 
     static constexpr const char* kStartupVoice = "DF SEM Brass.df8";  // 起動したときの音色（同梱の音色のファイル名）
 
 private:
     df8::Engine engine;
+    std::atomic<float> tuning { 440.0f };
     std::array<std::atomic<float>*, pid::NUM> raw {};
     juce::AudioBuffer<float> temp;
 

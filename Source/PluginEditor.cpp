@@ -128,17 +128,22 @@ DF8Editor::DF8Editor (DF8Processor& p)
         { "FILTER ENV", { fa, fd, fs, frl }, {} },
         { "AMP ENV", { aa, ad, as, ar, avel }, {} },
         { "POLY MOD", { pmFe, pmO2, pmF, pmPW, pmC }, {} },
-        { "LFO", { lw, lwh, lr, lp, lf, lpw, ldl, la }, {} },
-        { "VOICE", { vm, ud, gl, vin, spr, pb }, {} },
+        { "LFO", { lw, lwh, lsy, lr, lp, lf, lpw, ldl, la }, {} },
+        { "VOICE", { vm, stk, ud, gl, vin, spr, pb }, {} },
         { "OUTPUT", { cho, drv, dt, dfb, dmx, vol }, {} },
         { "REVERB", { rvt, rvd, rvm }, {} },
         // FX のページ（kMainSections から。つながりの順）
-        { "DRIVE", { drt, drv, drn }, {}, true },
-        { "EQ", { eqLo, eqMid, eqMf, eqHi }, {}, true },
-        { "PHASER", { phSt, phS, phR, phD, phF, phM }, {}, true },
-        { "CHORUS", { cho, chR, chD, chM }, {}, true },
-        { "DELAY", { dmd, dsy, dt, dfb, dhc, dlc, dwo, dmx }, {}, true },
-        { "REVERB", { rvt, rvp, rvd, rvn, rvl, rvm }, {}, true },
+        { "DRIVE", { drt, drv, drn }, {}, 1 },
+        { "EQ", { eqLo, eqMid, eqMf, eqHi }, {}, 1 },
+        { "PHASER", { phSt, phS, phR, phD, phF, phM }, {}, 1 },
+        { "CHORUS", { cho, chR, chD, chM }, {}, 1 },
+        { "DELAY", { dmd, dsy, dt, dfb, dhc, dlc, dwo, dmx }, {}, 1 },
+        { "REVERB", { rvt, rvp, rvd, rvn, rvl, rvm }, {}, 1 },
+        // Mod のページ（kModSections から）
+        { "LFO 1", { lw, lsy, lr, ldl, lwh, lp, lf, lpw, la }, {}, 2 },
+        { "LFO 2", { l2w, l2s, l2r, l2p, l2f, l2pw, l2a }, {}, 2 },
+        { "TOUCH", { tcs, tcf, tcv, tcl }, {}, 2 },
+        { "POLY MOD", { pmFe, pmO2, pmF, pmPW, pmC }, {}, 2 },
     };
     static const char* shortNames[] = {
         "Wave", "Octave", "PW", "Level", "Sub",
@@ -182,6 +187,28 @@ DF8Editor::DF8Editor (DF8Processor& p)
         }
     };
 
+    // あとから足した、いつもの段と Mod のページのつまみの名前
+    auto laterName = [] (int idx) -> juce::String
+    {
+        switch (idx)
+        {
+            case o2k: return "Key";
+            case o2hz: return "Freq";
+            case lsy: case l2s: return "Sync";
+            case l2w: return "Wave";
+            case l2r: return "Rate";
+            case l2p: return "Pitch";
+            case l2f: case tcf: return "Filter";
+            case l2pw: return "PW";
+            case l2a: return "Amp";
+            case tcs: return "Source";
+            case tcv: return "Vibrato";
+            case tcl: return "Level";
+            case stk: return "Stack";
+            default: return {};
+        }
+    };
+
     const auto& defs = paramDefs();
     for (size_t si = 0; si < sections.size(); ++si)
         for (int idx : sections[si].params)
@@ -191,9 +218,8 @@ DF8Editor::DF8Editor (DF8Processor& p)
             c->section = (int) si;
             const auto& d = defs[(size_t) idx];
             c->choice = d.kind == ParamDef::Choice;
-            juce::String name = sections[si].fx ? fxName (idx) : juce::String();
-            if (idx == o2k) name = "Key";
-            if (idx == o2hz) name = "Freq";
+            juce::String name = sections[si].page == 1 ? fxName (idx) : juce::String();
+            if (name.isEmpty()) name = laterName (idx);
             if (name.isEmpty())
                 name = idx < (int) std::size (shortNames) ? juce::String (shortNames[idx]) : juce::String (d.name);
             c->label = std::make_unique<juce::Label> ("", name);
@@ -256,6 +282,11 @@ DF8Editor::DF8Editor (DF8Processor& p)
     fxButton.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
     fxButton.setTooltip ("Edit the effects: signal flow, drive, EQ, phaser, chorus, delay and reverb");
     fxButton.onClick = [this] { setFxShown (fxButton.getToggleState()); };
+    modButton.setClickingTogglesState (true);
+    modButton.setColour (juce::TextButton::buttonOnColourId, col::ink);
+    modButton.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
+    modButton.setTooltip ("Edit the modulation: both LFOs, aftertouch and Poly Mod");
+    modButton.onClick = [this] { setModShown (modButton.getToggleState()); };
     openButton.setTooltip ("Open a voice file (.df8)");
     openButton.onClick = [this] { openVoiceFile(); };
     saveButton.setTooltip ("Save the voice to its file");
@@ -288,7 +319,7 @@ DF8Editor::DF8Editor (DF8Processor& p)
     miniScopeButton.setTooltip ("Always show the waveform and spectrum at the bottom");
     miniScopeButton.setToggleState (proc.miniScopeShown.load(), juce::dontSendNotification);
     miniScopeButton.onClick = [this] { setMiniScopeShown (! proc.miniScopeShown.load()); };
-    for (auto* b : { &libraryButton, &openButton, &saveButton, &saveAsButton, &initButton, &undoButton, &redoButton, &randomButton, &panicButton, &miniKeyboardButton, &miniScopeButton, &scopeButton, &arpButton, &fxButton })
+    for (auto* b : { &libraryButton, &openButton, &saveButton, &saveAsButton, &initButton, &undoButton, &redoButton, &randomButton, &panicButton, &miniKeyboardButton, &miniScopeButton, &scopeButton, &arpButton, &fxButton, &modButton })
     {
         b->setWantsKeyboardFocus (false);
         content.addAndMakeVisible (*b);
@@ -297,6 +328,7 @@ DF8Editor::DF8Editor (DF8Processor& p)
     content.addChildComponent (scopePage);
     content.addChildComponent (arpPage);
     content.addChildComponent (fxFlow);
+    content.addChildComponent (touchMeter);
     scopePage.setView3D (proc.scope3D.load());
     scopePage.onViewChanged = [this] (bool on) { proc.scope3D = on; };
     miniScope.setVisible (proc.miniScopeShown.load());
@@ -397,6 +429,23 @@ DF8Editor::DF8Editor (DF8Processor& p)
     scaleBox.setTooltip ("Window size");
     content.addAndMakeVisible (scaleBox);
 
+    // 基準ピッチ（拡大率と発音中のボイスの右）。選ぶか、数を打ち込む
+    for (const int hz : { 415, 432, 440, 441, 442, 443, 444 })
+        tuneBox.addItem ("A = " + juce::String (hz) + " Hz", hz);
+    tuneBox.setEditableText (true);
+    tuneBox.setTooltip ("Tuning: the frequency of A4 (400 to 480 Hz). Choose one or type it. Saved with the project, not with the voice");
+    tuneBox.onChange = [this]
+    {
+        const auto t = tuneBox.getText().fromLastOccurrenceOf ("=", false, false).trim();
+        if (const float hz = t.getFloatValue(); hz > 0.0f)
+            proc.setTuning (hz);
+        refreshTuneBox();  // 読めない字や範囲の外は、使う値に書き直す
+        if (isShowing() && ! dialogShowing())
+            keyboard.grabKeyboardFocus();
+    };
+    content.addAndMakeVisible (tuneBox);
+    refreshTuneBox();
+
     // 部品は look が届く前に作られたので、値の表示（スライダーの文字の箱）を look で作り直す
     content.sendLookAndFeelChange();
 
@@ -409,6 +458,8 @@ DF8Editor::DF8Editor (DF8Processor& p)
         setArpShown (true);
     if (proc.fxShown.load())
         setFxShown (true);
+    if (proc.modShown.load())
+        setModShown (true);
     updateEffectDimming();
     updateVoiceLabel();
     startTimerHz (20);
@@ -455,6 +506,19 @@ void DF8Editor::refreshScaleBox()
         scaleBox.setSelectedId (pct, juce::dontSendNotification);
     else
         scaleBox.setText (juce::String (pct) + "%", juce::dontSendNotification);  // 角のドラッグで決めた半端な大きさ
+}
+
+void DF8Editor::refreshTuneBox()
+{
+    const float hz = proc.getTuning();
+    shownTuning = hz;
+    // 半端な値は小数で（0 は落とす）
+    auto n = juce::String (hz, 2);
+    while (n.endsWithChar ('0')) n = n.dropLastCharacters (1);
+    if (n.endsWithChar ('.')) n = n.dropLastCharacters (1);
+    tuneBox.setText ("A = " + n + " Hz", juce::dontSendNotification);
+    miniScope.setTuning (hz);  // スペクトルに出す音名も合わせる
+    scopePage.setTuning (hz);
 }
 
 void DF8Editor::updateSize()
@@ -513,6 +577,10 @@ void DF8Editor::timerCallback()
     }
 
     updateEffectDimming();
+    if (touchMeter.isVisible())
+        touchMeter.set (proc.touchShown.load (std::memory_order_relaxed));
+    if (proc.getTuning() != shownTuning)  // プロジェクトを読み込んだとき
+        refreshTuneBox();
 
     // 音色名と「*」（読み込み・保存・編集・元に戻す、DAW のプログラムの切り替えで変わる）
     if (proc.getVoiceVersion() != shownVoiceVersion || proc.isVoiceModified() != shownVoiceModified)
@@ -571,6 +639,7 @@ void DF8Editor::closePagesExcept (juce::Component* keep)
     if (keep != &scopePage && scopePage.isVisible()) setScopeShown (false);
     if (keep != &arpPage && arpPage.isVisible()) setArpShown (false);
     if (keep != &fxFlow && fxFlow.isVisible()) setFxShown (false);
+    if (keep != &touchMeter && touchMeter.isVisible()) setModShown (false);
 }
 
 void DF8Editor::setLibraryShown (bool shown)
@@ -618,6 +687,29 @@ void DF8Editor::setFxShown (bool shown)
     updatePageCover();
 }
 
+void DF8Editor::setModShown (bool shown)
+{
+    if (shown)
+        closePagesExcept (&touchMeter);
+    proc.modShown = shown;
+    modButton.setToggleState (shown, juce::dontSendNotification);
+    touchMeter.setVisible (shown);
+    updatePageCover();
+}
+
+void DF8Editor::TouchMeter::paint (juce::Graphics& g)
+{
+    auto b = getLocalBounds().toFloat();
+    g.setColour (col::mute);
+    g.setFont (juce::FontOptions (12.0f));
+    g.drawText ("Now", b.removeFromLeft (30.0f), juce::Justification::centredLeft);
+    b = b.withSizeKeepingCentre (b.getWidth(), 6.0f);
+    g.setColour (col::line);
+    g.fillRoundedRectangle (b, 3.0f);
+    g.setColour (col::red);
+    if (level > 0.0f) g.fillRoundedRectangle (b.withWidth (juce::jmax (6.0f, b.getWidth() * level)), 3.0f);
+}
+
 // 切ったエフェクトのつまみは薄く（いつもの段と FX のページの両方）。Sync を選んでいる間は Time も
 void DF8Editor::updateEffectDimming()
 {
@@ -631,6 +723,9 @@ void DF8Editor::updateEffectDimming()
         bool active = true;
         switch (c->index)
         {
+            case pid::lr: active = ! on (pid::lsy); break;   // 拍に合わせている間は Rate が効かない
+            case pid::l2r: active = ! on (pid::l2s); break;
+            case pid::stk: active = ! on (pid::vm); break;   // Poly だけ
             case pid::o2hz: active = ! keyed; break;
             case pid::o2o: case pid::o2s: case pid::o2f: active = keyed; break;
             case pid::drv: case pid::drt: case pid::drn: active = drive; break;
@@ -656,7 +751,7 @@ void DF8Editor::updatePageCover()
     const int covered = scopePage.isVisible() ? kMainSections : pageCoversTop() ? kLibrarySections : 0;
     for (auto& c : controls)
     {
-        const bool visible = sections[(size_t) c->section].fx ? fxFlow.isVisible() : c->section >= covered;
+        const bool visible = sections[(size_t) c->section].page > 0 ? isPageShown (sections[(size_t) c->section].page) : c->section >= covered;
         (c->choice ? static_cast<juce::Component&> (*c->combo) : *c->slider).setVisible (visible);
         c->label->setVisible (visible);
     }
@@ -871,7 +966,7 @@ void DF8Editor::paintContent (juce::Graphics& g)
 
     for (size_t si = 0; si < sections.size(); ++si)
     {
-        if (sections[si].fx ? ! fxFlow.isVisible()
+        if (sections[si].page > 0 ? ! isPageShown (sections[si].page)
                             : (pageCoversTop() && si < (size_t) kLibrarySections) || scopePage.isVisible())
             continue;  // ページで覆う / FX のページの段は、開いているときだけ
         const auto& s = sections[si];
@@ -926,6 +1021,7 @@ void DF8Editor::layoutRows (const std::vector<std::vector<int>>& rows, int y, bo
             case pid::o1w: case pid::o2w: case pid::o3w: return 1.85f;
             case pid::o1o: case pid::o2o: case pid::o3o: return 1.35f;
             case pid::o2k: case pid::sync:               return 1.25f;
+            case pid::pmF: case pid::pmPW: case pid::pmC: case pid::stk: return 1.25f;
             default: return paramDefs()[(size_t) idx].kind == ParamDef::Choice ? kChoiceWeight : 1.0f;
         }
     };
@@ -950,7 +1046,11 @@ void DF8Editor::layoutRows (const std::vector<std::vector<int>>& rows, int y, bo
                 auto& c = *cp;
                 const float wf = weight (c.index) * cw;
                 const int ix = (int) std::round (cx), w = (int) std::round (cx + wf) - ix, cy = y + top;
-                if (c.choice) c.combo->setBounds (ix + 3, cy + knobH / 2 - 13, w - 6, 26);
+                if (c.choice)
+                {
+                    const int bw = compact ? w - 6 : juce::jmin (w - 6, 130);  // つまみの少ない段でも広がりすぎないように
+                    c.combo->setBounds (ix + (w - bw) / 2, cy + knobH / 2 - 13, bw, 26);
+                }
                 else c.slider->setBounds (ix, cy, w, knobH);
                 c.label->setBounds (ix - 4, cy + knobH, w + 8, 16);
                 cx += wf;
@@ -970,9 +1070,10 @@ void DF8Editor::layoutContent()
     libraryButton.setBounds (606, y1 + 1, 76, 28);
     scopeButton.setBounds (686, y1 + 1, 62, 28);
     arpButton.setBounds (752, y1 + 1, 54, 28);
-    fxButton.setBounds (810, y1 + 1, 46, 28);
-    undoButton.setBounds (864, y1 + 1, 56, 28);
-    redoButton.setBounds (924, y1 + 1, 56, 28);
+    modButton.setBounds (810, y1 + 1, 50, 28);
+    fxButton.setBounds (864, y1 + 1, 44, 28);
+    undoButton.setBounds (916, y1 + 1, 52, 28);
+    redoButton.setBounds (972, y1 + 1, 52, 28);
     // 右端: 画面下の帯の出し入れ（AD-6・BZ-16 と同じく右上に）
     miniScopeButton.setBounds (W - M - 96, y1 + 1, 96, 28);
     miniKeyboardButton.setBounds (W - M - 96 - 6 - 112, y1 + 1, 112, 28);
@@ -989,6 +1090,7 @@ void DF8Editor::layoutContent()
         hx += w + 4;
     }
     ledArea = { hx + 8, y2 + 9, 8 * 13, 8 };
+    tuneBox.setBounds (W - M - 124, y2, 124, 26);
 
     // Library のページ: 上の 3 段の場所。下の段（VOICE・OUTPUT・REVERB と鍵盤）は残して、選んだ音色をすぐ弾けるように
     pageArea = { M, M + HEAD + GAP, W - 2 * M, 3 * ROW + 2 * GAP };
@@ -1009,6 +1111,11 @@ void DF8Editor::layoutContent()
     // FX のページ: つながりの順に DRIVE・EQ・PHASER / CHORUS・DELAY / REVERB
     layoutRows ({ { kMainSections, kMainSections + 1, kMainSections + 2 }, { kMainSections + 3, kMainSections + 4 }, { kMainSections + 5 } },
                 y + kFlowH + GAP, true);
+    layoutRows ({ { kModSections }, { kModSections + 1 }, { kModSections + 2, kModSections + 3 } }, y);
+    {
+        const auto t = sections[(size_t) kModSections + 2].bounds;
+        touchMeter.setBounds (t.getRight() - 170, t.getY() + 6, 160, 14);
+    }
     y += 4 * (ROW + GAP);
 
     // 下: Mini Scope の帯（波形とスペクトル）と鍵盤の帯（どちらも窓の幅いっぱい）

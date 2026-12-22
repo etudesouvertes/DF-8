@@ -7,6 +7,7 @@ using PD = ParamDef;
 const std::array<ParamDef, pid::NUM>& paramDefs()
 {
     static const juce::StringArray oct { "32'", "16'", "8'", "4'", "2'" }, offOn { "Off", "On" },
+        lfoSync { "Off", "1/32", "1/16T", "1/16", "1/8T", "1/8", "1/8D", "1/4T", "1/4", "1/4D", "1/2", "1/1", "2/1", "4/1", "8/1" },
         wav { "Saw", "Pulse", "Tri", "Saw+Pulse" };
     // Order must match pid::Id。拍ごとの値（pid::arpStep から）は下でまとめて作る
     static std::array<ParamDef, pid::NUM> defs { {
@@ -111,6 +112,21 @@ const std::array<ParamDef, pid::NUM>& paramDefs()
         // Osc B の固定（Off で鍵を追わず、Freq の高さで鳴る。リングモジュレーター・Poly Mod・Sync 用）
         { "o2k",  "Osc B Key",       PD::Choice, 0, 1, 1, 1, "", offOn },
         { "o2hz", "Osc B Freq",      PD::Exp, .5f, 8000, 220, 0, "hz", {} },
+        // LFO の拍同期と LFO 2（1/1 = 4 拍）。初期値では前と同じ音
+        { "lsy",  "LFO Sync",        PD::Choice, 0, 14, 0, 1, "", lfoSync },
+        { "l2w",  "LFO 2 Wave",      PD::Choice, 0, 4, 0, 1, "", { "Tri", "Sine", "Saw", "Square", "S&H" } },
+        { "l2s",  "LFO 2 Sync",      PD::Choice, 0, 14, 0, 1, "", lfoSync },
+        { "l2r",  "LFO 2 Rate",      PD::Exp, .05f, 30, .5f, 0, "hz", {} },
+        { "l2p",  "LFO 2 > Pitch",   PD::Lin, 0, 1, 0, 0, "pct", {} },
+        { "l2f",  "LFO 2 > Filter",  PD::Lin, 0, 1, 0, 0, "pct", {} },
+        { "l2pw", "LFO 2 > PW",      PD::Lin, 0, 1, 0, 0, "pct", {} },
+        { "l2a",  "LFO 2 > Amp",     PD::Lin, 0, 1, 0, 0, "pct", {} },
+        // アフタータッチ（鍵ごと・チャンネル）。対応していない鍵盤では、モジュレーションホイールでも効かせられる
+        { "tcs",  "Touch Source",    PD::Choice, 0, 2, 0, 1, "", { "Aftertouch", "Mod Wheel", "Both" } },
+        { "tcf",  "Touch > Filter",  PD::Lin, -1, 1, 0, 0, "bi", {} },   // ±5 オクターブ
+        { "tcv",  "Touch > Vibrato", PD::Lin, 0, 1, 0, 0, "pct", {} },   // LFO 1 の揺れを足す（最大で 2 半音）
+        { "tcl",  "Touch > Level",   PD::Lin, 0, 1, 0, 0, "pct", {} },   // 最大で +12 dB
+        { "stk",  "Poly Stack",      PD::Choice, 0, 3, 0, 1, "", { "Off", "x2", "x3", "x4" } },  // Poly で 1 音に重ねるボイス
         // アルペジエーター（あとから足した。古い .df8 では Off）
         { "arpOn",    "Arp On",       PD::Choice, 0, 1, 0, 1, "", offOn },
         { "arpMode",  "Arp Mode",     PD::Choice, 0, 5, 0, 1, "", { "Up", "Down", "Up/Down", "Played", "Random", "Chord" } },
@@ -297,6 +313,7 @@ void DF8Processor::handleMidi (const juce::MidiMessage& m, bool arpOn)
     // 鍵とペダルはアルペジエーターにも知らせる（切っていても、押さえている鍵を覚えておく）
     if (m.isNoteOn())
     {
+        if (! arp.isAnyDown()) engine.restartLfos();  // 弾き始め: 拍同期の LFO をここから（DAW の再生中は曲の拍のまま）
         arp.keyDown (m.getNoteNumber(), m.getFloatVelocity());
         if (! arpOn) engine.noteOn (m.getNoteNumber(), m.getFloatVelocity());
     }
@@ -304,7 +321,10 @@ void DF8Processor::handleMidi (const juce::MidiMessage& m, bool arpOn)
     {
         arp.keyUp (m.getNoteNumber());
         if (! arpOn) engine.noteOff (m.getNoteNumber());
+        engine.setPolyPressure (m.getNoteNumber(), 0.0f);
     }
+    else if (m.isAftertouch()) engine.setPolyPressure (m.getNoteNumber(), (float) m.getAfterTouchValue() / 127.0f);
+    else if (m.isChannelPressure()) engine.setPressure ((float) m.getChannelPressureValue() / 127.0f);
     else if (m.isPitchWheel()) engine.setBend ((float) (m.getPitchWheelValue() - 8192) / 8192.0f);
     else if (m.isSustainPedalOn() || m.isSustainPedalOff())
     {
@@ -330,6 +350,8 @@ void DF8Processor::handleMidi (const juce::MidiMessage& m, bool arpOn)
     {
         engine.setModWheel (0.0f);
         engine.setBend (0.0f);
+        engine.setPressure (0.0f);
+        for (int k = 0; k < 128; ++k) engine.setPolyPressure (k, 0.0f);
         arp.setPedal (false);
         engine.setSustain (false);
     }
@@ -377,10 +399,12 @@ void DF8Processor::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& 
     for (int i = 0; i < pid::NUM; ++i) engine.p[i] = raw[(size_t) i]->load();
 
     if (temp.getNumSamples() < n) temp.setSize (2, n, false, false, true);
+    engine.setTuning (tuning.load (std::memory_order_relaxed));
     float* L = temp.getWritePointer (0);
     float* R = temp.getWritePointer (1);
 
     const bool arpOn = raw[pid::arpOn]->load() > 0.5f;
+    engine.setPolyPressureForAll (arpOn);  // アルペジオの音は押した鍵そのものではないので、いちばん強いタッチを全部に
     if (bypassed && outGain <= 0.0f)
     {
         // バイパスで止まっている: 鍵・ペダル・ホイールだけ覚えておく
@@ -411,6 +435,8 @@ void DF8Processor::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& 
         }
     arpHostBpm.store (hostBpm, std::memory_order_relaxed);
     engine.setTempo ((float) arpSettings.bpm);  // ディレイの Sync も同じテンポ（DAW か Tempo のつまみ）
+    if (std::isfinite (hostPpq)) engine.setBeat (hostPpq);  // DAW の再生中: 拍同期の LFO を曲の拍に合わせる
+    else engine.clearBeat();
 
     int pos = 0;
     auto renderTo = [&] (int t)
@@ -503,6 +529,7 @@ void DF8Processor::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& 
     }
 
     scopeTap.push (L, R, n);
+    touchShown.store (engine.touchLevel(), std::memory_order_relaxed);
     for (int i = 0; i < df8::Engine::N; ++i) voiceStates[i].store (engine.voiceState (i), std::memory_order_relaxed);
 }
 
@@ -521,6 +548,13 @@ void DF8Processor::setParam (int index, float value)
 {
     if (auto* p = apvts.getParameter (paramDefs()[(size_t) index].id))
         p->setValueNotifyingHost (p->convertTo0to1 (value));
+}
+
+void DF8Processor::setTuning (float hz)
+{
+    hz = juce::jlimit (kMinTuning, kMaxTuning, hz);
+    if (tuning.exchange (hz) != hz)
+        updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));  // プロジェクトに保存する値が変わった
 }
 
 void DF8Processor::initVoice()
@@ -564,6 +598,9 @@ void DF8Processor::randomiseValues()
     setParam (sync, f() < .25f ? 1.0f : 0.0f);
     norm (lr, f() * .7f); setParam (lf, f() < .5f ? 0 : f() * .4f); setParam (lpw, f() < .5f ? 0 : f() * .5f);
     norm (ldl, f() < .6f ? 0 : f() * .7f); setParam (la, f() < .85f ? 0 : f() * .5f);
+    // 拍同期は切って、LFO 2 はときどきゆっくりしたうねりに。重ねると同時に鳴らせる音が減るので、重ねない
+    setParam (lsy, 0); setParam (l2s, 0); setParam (stk, 0);
+    norm (l2w, f()); norm (l2r, f() * .5f); setParam (l2p, 0); setParam (l2f, f() < .7f ? 0 : f() * .35f); setParam (l2pw, f() < .7f ? 0 : f() * .4f); setParam (l2a, 0);
     setParam (dmx, f() * .35f); norm (dt, .3f + f() * .6f); setParam (dfb, f() * .6f);
     norm (hpf, f() < .7f ? 0 : f() * .5f);
     norm (rvt, f()); norm (rvd, .2f + f() * .5f); setParam (rvm, f() < .4f ? 0 : f() * .35f);
@@ -778,6 +815,7 @@ void DF8Processor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("miniKeyboard", miniKeyboardShown.load(), nullptr);
     state.setProperty ("miniScope", miniScopeShown.load(), nullptr);
     state.setProperty ("scope3D", scope3D.load(), nullptr);
+    state.setProperty ("tuning", getTuning(), nullptr);
     if (auto xml = state.createXml()) copyXmlToBinary (*xml, destData);
 }
 
@@ -798,6 +836,7 @@ void DF8Processor::setStateInformation (const void* data, int sizeInBytes)
             miniKeyboardShown = (bool) vt.getProperty ("miniKeyboard", defaultMiniKeyboardShown());
             miniScopeShown = (bool) vt.getProperty ("miniScope", true);
             scope3D = (bool) vt.getProperty ("scope3D", false);
+            tuning = juce::jlimit (kMinTuning, kMaxTuning, (float) vt.getProperty ("tuning", 440.0f));
             // 番号だけ戻す（音は保存した値のまま）。後回しの切り替えは取り消す
             cancelPendingUpdate();
             pendingProgram = -1;
@@ -822,7 +861,7 @@ void DF8Processor::setStateInformation (const void* data, int sizeInBytes)
                 info.name = juce::isPositiveAndBelow (old, (int) std::size (oldPresets)) ? oldPresets[old] : "Init";
             }
 
-            for (auto key : { "program", "uiScale", "voiceInfo", "voiceFile", "voiceModified", "factoryProgram", "miniKeyboard", "miniScope", "scope3D" })
+            for (auto key : { "program", "uiScale", "voiceInfo", "voiceFile", "voiceModified", "factoryProgram", "miniKeyboard", "miniScope", "scope3D", "tuning" })
                 vt.removeProperty (key, nullptr);
             // 前の版の状態に無いパラメーター（あとから足したもの）は初期値に。
             // 書いておかないと replaceState は今の値をそのまま残す

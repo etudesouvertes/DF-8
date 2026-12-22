@@ -161,6 +161,10 @@ public:
     }
 
     // 2D / 3D（Scope ページだけ）。onViewChanged はボタンで切り替えたとき
+    // 基準ピッチ（A4 の周波数）: ピークに出す音名をこれに合わせる
+    void setTuning (double hz) { tuning = hz; }
+    double tuning = 440.0;
+
     void setView3D (bool on)
     {
         view3D = on && ! compact;
@@ -591,7 +595,7 @@ private:
             g.setColour (text);
             g.fillEllipse (px - 3.0f, py - 3.0f, 6.0f, 6.0f);
 
-            const double midi = 69.0 + 12.0 * std::log2 (juce::jmax (1.0f, f) / 440.0);
+            const double midi = 69.0 + 12.0 * std::log2 (juce::jmax (1.0f, f) / tuning);
             const int note = (int) std::round (midi);
             const int cents = (int) std::round ((midi - note) * 100.0);
             juce::String s;

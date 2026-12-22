@@ -89,6 +89,7 @@ public:
     bool isPedalDown() const { return pedal; }
     bool isDown (int n) const { return n >= 0 && n < 128 && phys[n]; }
     float downVelocity (int n) const { return physVel[n]; }
+    bool isAnyDown() const { return std::find (std::begin (phys), std::end (phys), true) != std::end (phys); }
 
     // 並びを押さえている鍵だけにする（アルペジエーターを入れたとき。切っていた間の Latch の和音は使わない）
     void holdPhysicalOnly()

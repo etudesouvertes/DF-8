@@ -218,7 +218,8 @@ static const float defs[pid::NUM] = {
     0,0,0,0,0, 0,0,5,0,0,0,0,0, 0,.3f,0,.35f,.5f,2, 0,.1f,.35f,.35f,0, 1,2,0, .7f,
     0,0,3291,20,0, 0,0,20, 1,1,1,1,
     0,0,1000,0, 0,0,.5f,.7f,.3f,.5f, 0,0,
-    0,0, 0,1,.5f, 1,220 };  // EQ・フェイザー（初期値はオフ）、ドライブの Type・Tone、コーラスの Rate・Depth・Mix  // ディレイ・リバーブの追加分とエフェクトのオン / オフ
+    0,0, 0,1,.5f, 1,220,
+    0, 0,0,.5f,0,0,0,0, 0,0,0,0, 0 };  // 最後の行は LFO の Sync・LFO 2・アフタータッチ・Stack。その上は  // EQ・フェイザー（初期値はオフ）、ドライブの Type・Tone、コーラスの Rate・Depth・Mix  // ディレイ・リバーブの追加分とエフェクトのオン / オフ
 
 struct Set { int id; float value; };  // つまみ 1 つの設定
 
@@ -295,6 +296,9 @@ struct EngineTestAccess  // 音源の中をのぞく（SynthEngine.h の friend�
     static int note (const Engine& e, int voice) { return e.v[(size_t) voice].n; }
     static float pitch (const Engine& e, int voice) { return e.v[(size_t) voice].i1; }
     static float pitchB (const Engine& e, int voice) { return e.v[(size_t) voice].i2; }
+    static float cutoff (const Engine& e, int voice) { return e.v[(size_t) voice].g; }
+    static float lfoPhase (const Engine& e, int which) { return which == 1 ? e.lfo1.ph : e.lfo2.ph; }
+    static float lfoHold (const Engine& e) { return e.lfo1.sh; }
     static int playing (const Engine& e, int note)  // その鍵を押さえているボイス
     {
         for (int i = 0; i < Engine::N; ++i) if (e.voiceState (i) == 2 && e.v[(size_t) i].n == note) return i;
@@ -599,6 +603,145 @@ static bool situationTests()
         return low > -40 && std::abs (low - high) < 2.0 && key < low - 30;
     });
 
+    // LFO の拍同期: 曲の位置がなければ弾き始めから、テンポどおりの速さで。DAW の再生中は曲の拍にぴったり合う
+    add ("lfo sync without a song position: starts at the key, right speed", [] (std::string& detail)
+    {
+        Take t ({ { lsy, 8 }, { l2s, 13 } });  // 1/4 と 4/1
+        t.e->setTempo (150);
+        t.run (0.333);
+        t.e->restartLfos();
+        t.on ({ 60 });
+        t.run (0.5);  // 1.25 拍
+        const double a = df8::EngineTestAccess::lfoPhase (*t.e, 1), b = df8::EngineTestAccess::lfoPhase (*t.e, 2);
+        detail = text ("%.4f, %.4f", a, b);
+        return std::abs (a - 0.25) < 0.002 && std::abs (b - 1.25 / 16) < 0.002;
+    });
+    add ("lfo sync follows the song position, S&H once a cycle", [] (std::string& detail)
+    {
+        Take t ({ { lsy, 5 }, { lw, 4 }, { l2s, 12 } });  // 1/8 と 2/1
+        t.e->setTempo (97);
+        const double perSample = 97.0 / 60.0 / 48000.0;
+        double worst = 0, pos = -1.37;  // 曲の頭より前（予備の拍）から
+        int changes = 0;
+        float last = 0;
+        std::vector<float> buf (512);
+        for (int k = 0; k < 2000; ++k)
+        {
+            const int n = 1 + (k * 37) % 200;  // ばらばらな長さのブロック
+            if (k == 1000) pos = 40.0;         // 曲の途中へ飛ぶ
+            t.e->setBeat (pos);
+            for (int i = 0; i < n; ++i)
+            {
+                t.e->render (buf.data(), buf.data() + 256, 1);
+                const float h = df8::EngineTestAccess::lfoHold (*t.e);
+                if (h != last) { ++changes; last = h; }
+            }
+            pos += n * perSample;
+            if (k == 1000) continue;  // 1 サンプルだけのブロック: LFO は 8 サンプルごとなので、まだ飛んでいない
+            for (int which : { 1, 2 })
+            {
+                const double beats = which == 1 ? 0.5 : 8.0, want = pos / beats - std::floor (pos / beats);
+                double d = std::abs (df8::EngineTestAccess::lfoPhase (*t.e, which) - want);
+                worst = std::max (worst, std::min (d, 1.0 - d));
+            }
+        }
+        // 通った拍: -1.37 から、それぞれのブロックの長さの合計
+        double beatsRun = 0; for (int k = 0; k < 2000; ++k) beatsRun += (1 + (k * 37) % 200) * perSample;
+        const double cycles = beatsRun / 0.5;
+        detail = text ("off by %.5f, %d values in ", worst, changes) + text ("%.1f cycles", cycles);
+        return worst < 0.0006 && std::abs (changes - cycles) <= 3.0;
+    });
+    // 2 つの LFO は別々の速さで、別々の行き先に効く
+    add ("lfo 2 moves the pitch at its own rate", [] (std::string& detail)
+    {
+        Take t ({ { l2w, 3 }, { l2r, 2 }, { l2p, .5f }, { vin, 0 }, { lr, 7 } });  // 矩形波で ±3 半音
+        t.on ({ 69 });
+        t.run (0.2); const double up = df8::EngineTestAccess::pitch (*t.e, 0) * 96000;
+        t.run (0.25); const double down = df8::EngineTestAccess::pitch (*t.e, 0) * 96000;
+        detail = text ("%.1f and %.1f Hz", up, down);
+        return std::abs (up - 440 * std::exp2 (0.25)) < 0.1 && std::abs (down - 440 * std::exp2 (-0.25)) < 0.1;
+    });
+    // アフタータッチ: 鍵ごとの値はその鍵だけ、チャンネルの値は全部に。離したあとの余韻は最後の強さのまま
+    add ("aftertouch per key, per channel, and in the tail", [] (std::string& detail)
+    {
+        using A = df8::EngineTestAccess;
+        Take t ({ { tcf, .4f }, { fenv, 0 }, { fkey, 0 }, { vin, 0 }, { ar, 3 }, { fc, 500 } });
+        t.on ({ 60, 64 }); t.run (0.1);
+        const float rest = A::cutoff (*t.e, 0);
+        t.e->setPolyPressure (64, 1); t.run (0.2);
+        const double other = A::cutoff (*t.e, 0) / rest, own = A::cutoff (*t.e, 1) / rest;  // 2 オクターブ
+        t.off ({ 64 }); t.e->setPolyPressure (64, 0); t.run (0.2);
+        const double tail = A::cutoff (*t.e, 1) / rest;
+        t.e->setPressure (.5f); t.run (0.2);
+        const double channel = A::cutoff (*t.e, 0) / rest;
+        t.e->setPressure (0); t.e->setModWheel (1); t.run (0.2);
+        const double wheelOff = A::cutoff (*t.e, 0) / rest;
+        t.e->p[tcs] = 2; t.run (0.2);
+        const double wheelOn = A::cutoff (*t.e, 0) / rest;
+        detail = text ("x%.2f x%.2f ", other, own) + text ("x%.2f x%.2f ", tail, channel) + text ("x%.2f x%.2f", wheelOff, wheelOn);
+        auto is = [] (double x, double want) { return std::abs (x / want - 1) < 0.02; };
+        return is (other, 1) && is (own, 4) && is (tail, 4) && is (channel, 2) && is (wheelOff, 1) && is (wheelOn, 4);
+    });
+    add ("aftertouch level: +12 dB at full, no click on a jump", [] (std::string& detail)
+    {
+        Take t ({ { tcl, 1 }, { tcf, .3f }, { fc, 250 }, { fr, 0 }, { fenv, 0 }, { as, 1 }, { vin, 0 }, { drv, 0 }, { o2f, 0 } });
+        t.on ({ 48 }); t.run (2.0);
+        t.e->setPressure (1); t.run (1.0);
+        auto peak = [&] (double a, double b) { double m = 0; for (size_t i = t.at (a); i < t.at (b); ++i) m = std::max (m, (double) std::abs (t.L[i] - 2 * t.L[i - 1] + t.L[i - 2])); return m; };
+        const double jump = dB (peak (2.0, 2.4) / peak (2.5, 3.0));
+        Take u ({ { tcl, 1 }, { drv, 0 }, { vin, 0 }, { as, 1 } });
+        u.on ({ 48 }); u.run (2.0); u.e->setPressure (1); u.run (2.0);
+        const double up = dB (rms (u.L, u.at (3.0), u.at (4.0)) / rms (u.L, u.at (1.0), u.at (2.0)));
+        detail = text ("%+.1f dB, jump %+.1f dB", up, jump);
+        return std::abs (up - 12.04) < 0.7 && jump < 6.0;
+    });
+    // Stack: 1 音に 2〜4 ボイス。同時に鳴らせる数はその分減り、離せば全部止まり、大きさはだいたい同じ、左右は釣り合う
+    for (int size = 2; size <= 4; ++size)
+        add (text ("stack x%d: voices per note, stealing, release", size), [size] (std::string& detail)
+        {
+            Take t ({ { stk, (float) (size - 1) }, { ar, .005f } });
+            const int groups = 8 / size;
+            auto count = [&] (int n) { int c = 0; for (int i = 0; i < 8; ++i) c += t.e->voiceState (i) == 2 && df8::EngineTestAccess::note (*t.e, i) == n; return c; };
+            bool pass = true;
+            for (int k = 0; k < groups; ++k) t.on ({ 48 + k });
+            for (int k = 0; k < groups; ++k) pass &= count (48 + k) == size;
+            t.run (0.05);
+            t.on ({ 70 });  // いちばん古い音を止めて使う
+            pass &= count (48) == 0 && count (49) == size && count (70) == size;
+            t.on ({ 49 });  // 弾き直し: 同じボイスで
+            pass &= count (49) == size && t.held() == groups * size;
+            t.run (0.05);
+            t.e->p[stk] = 0;  // 押したまま切っても、離せば止まる
+            t.run (0.05);
+            for (int k = 0; k < groups; ++k) t.off ({ 48 + k });
+            t.off ({ 70 }); t.run (0.1);
+            pass &= t.held() == 0;
+            for (int i = 0; i < 8; ++i) pass &= t.e->voiceState (i) == 0;
+            // 大きさと左右（たくさんの音の平均で）
+            auto level = [] (int s, double& lr)
+            {
+                Take u ({ { stk, (float) s }, { ar, .005f }, { drv, 0 }, { spr, .5f } });
+                for (int k = 0; k < 24; ++k) { u.on ({ 48 + k % 12 }); u.run (0.25); u.off ({ 48 + k % 12 }); u.run (0.02); }
+                const double l = rms (u.L, 0, u.L.size()), r = rms (u.R, 0, u.R.size());
+                lr = dB (l / r);
+                return dB (std::sqrt ((l * l + r * r) / 2));
+            };
+            double one, many;
+            const double a = level (0, one), b = level (size - 1, many);
+            detail = text ("%+.1f dB, left - right %+.1f dB", b - a, many);
+            return pass && std::abs (b - a) < 1.5 && std::abs (many) < 1.0;
+        });
+    // 基準ピッチ: 鍵の音は全部動き、固定にした Osc B は動かない
+    add ("tuning A4 = 442 Hz", [] (std::string& detail)
+    {
+        Take t ({ { vin, 0 }, { o2k, 0 }, { o2hz, 100 } });
+        t.e->setTuning (442);
+        t.on ({ 69 }); t.run (0.05);
+        const double a = df8::EngineTestAccess::pitch (*t.e, 0) * 96000, b = df8::EngineTestAccess::pitchB (*t.e, 0) * 96000;
+        detail = text ("%.3f Hz, fixed osc B %.3f Hz", a, b);
+        return std::abs (a - 442) < 0.01 && std::abs (b - 100) < 0.01;
+    });
+
     // Poly Mod の Osc B → PW A
     add ("poly mod: osc B moves the pulse width", [] (std::string& detail)
     {
@@ -829,6 +972,10 @@ int main()
         { "chorus I+II fast deep wet", { {cho,3},{chR,1},{chD,2},{chM,1} } },
         { "ensemble slow deep", { {cho,4},{chR,-1},{chD,2},{chM,.8f} } },
         { "chorus II dry only", { {cho,2},{chM,0},{chD,0} } },
+        { "both LFOs on everything", { {lp,1},{lf,1},{lpw,1},{la,1},{lsy,1},{l2w,4},{l2s,3},{l2p,1},{l2f,1},{l2pw,1},{l2a,1} } },
+        { "stack x4", { {stk,3},{ud,1},{spr,1} } },
+        { "stack x3, polymod + sync", { {stk,2},{pmO2,1},{pmF,1},{pmC,1},{sync,1},{vin,1} } },
+        { "touch at full (wheel)", { {tcs,2},{tcf,1},{tcv,1},{tcl,1},{fr,1},{drv,1} } },
         { "all effects off", { {fxDrv,0},{fxCho,0},{fxDly,0},{fxRev,0},{drv,1},{cho,3},{dmx,1},{rvm,1} } },
     };
     const double sr = 48000;

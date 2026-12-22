@@ -154,7 +154,7 @@ void fileFormatTest (const juce::File& root)
             ++badFactory;
     }
     check ("Every factory voice has all values, a category, and a file name matching its name",
-           badFactory == 0 && FactoryVoices::embedded().size() == 254, juce::String (badFactory) + " bad");
+           badFactory == 0 && FactoryVoices::embedded().size() == 261, juce::String (badFactory) + " bad");
 
     // アルペジエーターを入れた同梱の音色（名前が DF Arp で始まり、タグ Arp が付いている）
     int arpVoices = 0, arpMismatch = 0;
@@ -341,6 +341,7 @@ void stateTest (const juce::File& root)
     a.miniKeyboardShown = ! a.miniKeyboardShown.load();
     a.miniScopeShown = false;
     a.scope3D = true;
+    a.setTuning (442.5f);
     juce::MemoryBlock mb;
     a.getStateInformation (mb);
 
@@ -357,6 +358,18 @@ void stateTest (const juce::File& root)
     check ("Mini Scope shown / hidden comes back, and is not left in the parameter state",
            ! b.miniScopeShown.load() && ! b.apvts.state.hasProperty ("miniScope"));
     check ("Scope 2D / 3D comes back, and is not left in the parameter state", b.scope3D.load() && ! b.apvts.state.hasProperty ("scope3D"));
+    check ("The tuning comes back, and is not left in the parameter state", b.getTuning() == 442.5f && ! b.apvts.state.hasProperty ("tuning"));
+    {
+        // 基準ピッチは音色ではない: 音色を切り替えても変わらない。前の版のプロジェクト（値が無い）は 440 Hz
+        b.initVoice();
+        const bool kept = b.getTuning() == 442.5f;
+        auto xml = b.apvts.copyState().createXml();
+        juce::MemoryBlock old;
+        juce::AudioProcessor::copyXmlToBinary (*xml, old);
+        b.setStateInformation (old.getData(), (int) old.getSize());
+        check ("A voice does not change the tuning; an older project opens at 440 Hz", kept && b.getTuning() == 440.0f);
+        b.setStateInformation (mb.getData(), (int) mb.getSize());
+    }
     check ("The .df8 file is not read again (the project keeps its own values)", std::abs (value (b, "fr") - 0.77f) < 1.0e-4f);
 
     // 前の版の状態（Ring が無い）を読むと、Ring は今の値のままでなく初期値の 0 に
@@ -746,6 +759,34 @@ void editorTest (const juce::File& root)
         for (size_t i = 0; i < before.size(); ++i) p.getParameters()[(int) i]->setValueNotifyingHost (before[i]);
     }
     ed.setLibraryShown (true);
+    // Mod のページ: LFO 1・LFO 2・アフタータッチ・Poly Mod。ほかのページとは 1 つだけ
+    ed.setModShown (true);
+    check ("Mod page opens and closes the Library page", ed.isModShown() && ! ed.isLibraryShown() && p.modShown.load());
+    {
+        std::vector<float> before;
+        for (auto* prm : p.getParameters()) before.push_back (prm->getValue());
+        for (auto [id, v] : { std::pair { "lsy", 9.0f }, { "lw", 1.0f }, { "l2w", 4.0f }, { "l2r", 0.4f }, { "l2f", 0.3f }, { "tcs", 2.0f }, { "tcf", 0.35f }, { "tcv", 0.4f }, { "tcl", 0.25f } }) setValue (p, id, v);
+        p.touchShown = 0.6f;
+        ed.refreshForTool();
+        shot (ed, "mod");
+        for (size_t i = 0; i < before.size(); ++i) p.getParameters()[(int) i]->setValueNotifyingHost (before[i]);
+    }
+    ed.setLibraryShown (true);
+    check ("Opening Library closes the Mod page", ! ed.isModShown() && ! p.modShown.load());
+    // 基準ピッチ: 選ぶ・打ち込む・読めない字
+    {
+        auto& box = ed.getTuneBox();
+        box.setSelectedId (442, juce::sendNotificationSync);
+        const bool chosen = p.getTuning() == 442.0f;
+        box.setText ("443.5", juce::sendNotificationSync);
+        const bool typed = p.getTuning() == 443.5f && box.getText() == "A = 443.5 Hz";
+        box.setText ("abc", juce::sendNotificationSync);
+        const bool wrong = p.getTuning() == 443.5f && box.getText() == "A = 443.5 Hz";
+        box.setText ("1000", juce::sendNotificationSync);
+        const bool limited = p.getTuning() == 480.0f && box.getText() == "A = 480 Hz";
+        box.setSelectedId (440, juce::sendNotificationSync);
+        check ("Tuning can be chosen and typed; other text changes nothing", chosen && typed && wrong && limited && p.getTuning() == 440.0f, box.getText());
+    }
     check ("Opening Library closes the FX page", ! ed.isFxShown() && ! p.fxShown.load());
     ed.setArpShown (true);
     ed.setLibraryShown (true);
@@ -1040,6 +1081,35 @@ void hostTest()
     const auto off = [] (int n) { return M::noteOff (1, n); };
     auto wet = [] (DF8Processor& p) { for (auto [id, v] : { std::pair { "dmx", 0.8f }, { "dfb", 0.9f }, { "rvm", 0.8f }, { "rvd", 8.0f } }) turn (p, id, v); };
 
+    {
+        // アフタータッチの MIDI: 鍵ごと・チャンネル・アルペジエーターの音・Reset All Controllers
+        Rig r;
+        turn (r.p, "tcl", 1.0f);
+        turn (r.p, "o2l", 0.0f);  // うなりで大きさが揺れないように
+        turn (r.p, "drv", 0.0f);
+        turn (r.p, "vin", 0.0f);
+        turn (r.p, "as", 1.0f);
+        r.send (on (60)); r.render (0.3);
+        const double rest = r.render (0.5);
+        r.send (M::aftertouchChange (1, 60, 127)); r.render (0.2);
+        const double key = r.render (0.5) - rest;
+        r.send (M::aftertouchChange (1, 60, 0)); r.send (M::channelPressureChange (1, 127)); r.render (0.2);
+        const double channel = r.render (0.5) - rest;
+        const bool shown = r.p.touchShown.load() == 1.0f;
+        r.send (M::controllerEvent (1, 121, 0)); r.render (0.2);
+        const double back = r.render (0.5) - rest;
+        r.send (off (60)); r.render (0.5);
+        turn (r.p, "arpOn", 1.0f); turn (r.p, "arpOct", 1.0f); turn (r.p, "arpLen", 4.0f);
+        for (int k = 0; k < 4; ++k) turn (r.p, ("arpG" + juce::String (k + 1)).toRawUTF8(), 1.0f);
+        r.send (on (60)); r.render (0.5);
+        const double arpRest = r.render (1.0);
+        r.send (M::aftertouchChange (1, 60, 127)); r.render (0.5);
+        const double arpKey = r.render (1.0) - arpRest;
+        auto near12 = [] (double x) { return x > 10.0 && x < 13.0; };
+        check ("Aftertouch per key and per channel reaches the sound, also through the arpeggiator",
+               near12 (key) && near12 (channel) && near12 (arpKey) && std::abs (back) < 1.0 && shown,
+               juce::String (key, 1) + ", " + juce::String (channel, 1) + ", " + juce::String (back, 1) + ", " + juce::String (arpKey, 1) + " dB");
+    }
     {
         Rig r;
         wet (r.p);

@@ -12,6 +12,9 @@
 //  - Delay: ping-pong / stereo / mono, tempo sync, high / low cut in the feedback, tape wow. Each effect can be switched off
 //  - 3-band EQ (low shelf, mid peak, high shelf) and a 4 / 6 / 8-stage stereo phaser with feedback and tempo sync
 //  - Drive: soft / tube / fuzz with a tone tilt. Chorus: rate, depth and mix on top of each mode's own settings
+//  - LFO 1 and LFO 2, each free or in time with the tempo (in step with the song position while the host plays)
+//  - Aftertouch, per key or per channel (or the mod wheel): cutoff, vibrato and level
+//  - Poly can stack 2, 3 or 4 voices on each note. The tuning of A4 can be set
 //  - Order: drive -> EQ -> phaser -> chorus -> delay -> reverb
 //  - Sounds the same at every sample rate: constants tuned at 48 kHz are scaled above it, and the reverb runs at 44.1 / 48 kHz
 //  - p[] is what the host sets; q[] is what the sound uses. Knobs glide to their new value in a few ms (two one-poles),
@@ -91,7 +94,11 @@ public:
         std::fill (std::begin (susp), std::end (susp), false);
         sus = false;  // the pedal, too: its "up" may never come (the host was stopped)
         for (int i = 0; i < N; ++i) initVoice (v[(size_t) i], i);
-        lph = lv = sh = cph = eph1 = eph2 = wph1 = wph2 = phPh = 0.0f;
+        lfo1 = lfo2 = Lfo();
+        beatOn = false;
+        std::fill (std::begin (poly), std::end (poly), 0.0f);
+        chTouch = polyMax = 0.0f;
+        cph = eph1 = eph2 = wph1 = wph2 = phPh = 0.0f;
         bp = cw = dw = 0;
         tick = 0;
         noiseCount = 0;
@@ -108,6 +115,7 @@ public:
         nMoving = 0;
         ks = 1.0f - std::exp (-1.0f / (0.0015f * sr));
         kw = 1.0f - std::exp (-8.0f / (0.005f * sr));
+        kt = 1.0f - std::exp (-8.0f / (0.012f * sr));
         fadeShort = 1.0f / (0.010f * sr);
         fadeLong = 1.0f / (0.030f * sr);
         for (auto* f : fades()) { f->w = f->target = 0.0f; f->flush = false; }
@@ -125,6 +133,46 @@ public:
     void setBend (float b) { bend = b; }
     void setTempo (float bpm) { tempo = bpm > 1.0f ? bpm : 120.0f; }  // ディレイの Sync に使う（DAW か Tempo のつまみ）
     void setModWheel (float m) { wheel.t = m; }
+
+    // Aftertouch (0..1): of the channel, and of one key. The harder of the two counts for each voice.
+    // With the arpeggiator on, its notes are not the keys that are pressed: then the hardest key counts for all of them
+    void setPressure (float t) { chTouch = t; }
+    void setPolyPressure (int n, float t)
+    {
+        if (n < 0 || n > 127 || poly[n] == t) return;
+        poly[n] = t;
+        polyMax = *std::max_element (std::begin (poly), std::end (poly));
+    }
+    void setPolyPressureForAll (bool all) { polyForAll = all; }
+    // What the Touch knobs follow now, for the screen
+    float touchLevel() const { return touch (std::max (chTouch, polyMax), wheel.t); }
+
+    // A4 in Hz. Osc B at a fixed frequency stays where it is
+    void setTuning (float hz) { tuneA = hz; tuneOct = std::log2 (hz / 440.0f); }
+
+    // The song position in beats (quarter notes) at the next sample, while the host plays: synced LFOs keep to it.
+    // Call after setTempo
+    void setBeat (double b)
+    {
+        beatOn = true;
+        beat = b + (double) ((8 - (tick & 7)) & 7) * beatsPerSample();
+    }
+    void clearBeat() { beatOn = false; }
+
+    // The first key after none was held: without a song position, synced LFOs start here
+    void restartLfos()
+    {
+        if (beatOn) return;
+        if (p[pid::lsy] > 0.5f) { lfo1.ph = 0.0f; lfo1.fresh = true; }
+        if (p[pid::l2s] > 0.5f) { lfo2.ph = 0.0f; lfo2.fresh = true; }
+    }
+
+    // LFO Sync: the length of one cycle in beats (1 = 1/32 ... 14 = 8/1; 1/1 is one bar of 4/4)
+    static float lfoBeats (int sync)
+    {
+        static constexpr float beats[15] { 0, 0.125f, 1.0f / 6.0f, 0.25f, 1.0f / 3.0f, 0.5f, 0.75f, 2.0f / 3.0f, 1.0f, 1.5f, 2.0f, 4.0f, 8.0f, 16.0f, 32.0f };
+        return beats[std::clamp (sync, 0, 14)];
+    }
 
     void setSustain (bool on)
     {
@@ -172,30 +220,50 @@ public:
     void noteOn (int n, float vel)
     {
         syncDiscrete();
+        if (! polyForAll) setPolyPressure (n, 0.0f);  // a new touch: what was left of the last one does not count
         removeHeld (n);
         held.push_back (n);
         susp[n] = false;
         const int mode = (int) q[pid::vm];
         if (mode == 0)
         {
-            // a key played again while it still sounds: the same voice
-            Voice* vo = nullptr;
-            for (auto& x : v) if (x.act && x.n == n) { vo = &x; break; }
-            if (! vo)
+            // Stack: the voices work in groups of 1 to 4, one group for each note
+            const int size = std::clamp ((int) q[pid::stk], 0, 3) + 1, groups = N / size;
+            auto any = [&] (int g, auto test)
             {
-                // else the voices take turns: the next silent one after the last that was given a key
-                for (int j = 0; j < N && ! vo; ++j)
-                    if (auto& x = v[(size_t) ((turn + j) % N)]; ! x.act) vo = &x;
-                if (! vo)
+                for (int j = 0; j < size; ++j) if (test (v[(size_t) (g * size + j)])) return true;
+                return false;
+            };
+            auto isOn = [] (const Voice& x) { return x.on; };
+            auto age = [&] (int g) { return v[(size_t) (g * size)].age; };
+            // a key played again while it still sounds: the same voices
+            int g = -1;
+            for (int j = 0; j < groups && g < 0; ++j)
+                if (any (j, [n] (const Voice& x) { return x.act && x.n == n; })) g = j;
+            if (g < 0)
+            {
+                // else the groups take turns: the next silent one after the last that was given a key
+                for (int j = 0; j < groups && g < 0; ++j)
+                    if (const int k = (turn + j) % groups; ! any (k, [] (const Voice& x) { return x.act; })) g = k;
+                if (g < 0)
                 {
-                    // steal oldest released voice, else oldest voice
-                    for (auto& x : v) if (! x.on && (! vo || x.age < vo->age)) vo = &x;
-                    if (! vo) for (auto& x : v) if (! vo || x.age < vo->age) vo = &x;
+                    // steal the oldest released one, else the oldest
+                    for (int j = 0; j < groups; ++j) if (! any (j, isOn) && (g < 0 || age (j) < age (g))) g = j;
+                    if (g < 0) for (int j = 0; j < groups; ++j) if (g < 0 || age (j) < age (g)) g = j;
                 }
-                turn = ((int) (vo - v.data()) + 1) % N;
+                turn = (g + 1) % groups;
             }
-            place (*vo, -1, N);
-            trig (*vo, n, vel, true);
+            for (int j = 0; j < size; ++j)
+            {
+                auto& x = v[(size_t) (g * size + j)];
+                place (x, size > 1 ? j : -1, size);
+                if (size > 1)
+                {
+                    if (g & 1) x.panPos = -x.panPos;  // the sharp side changes from note to note
+                    x.lev = 1.0f / std::sqrt ((float) size);
+                }
+                trig (x, n, vel, true);
+            }
         }
         else
         {
@@ -773,6 +841,9 @@ private:
         float fix = 0;                     // osc A with sync: the second half of the last jump's BLEP
         float kill = 1;                    // panic: fades to 0, then the voice is cleared
         bool dying = false;
+        float touch = 0;                   // aftertouch as this voice follows it (stays where it is once the key is up)
+        float lev = 1;                     // Stack: each of the voices on a note is softer
+        bool ownPlace = true;              // alone on its note in Poly: see the pan in controlVoice
     };
 
     float sr = 48000.0f, fs = 96000.0f;
@@ -802,7 +873,22 @@ private:
     bool sus = false;
     std::vector<int> held = std::vector<int> (0);
     bool susp[128] {};
-    float lph = 0, lv = 0, sh = 0, lpv = 0, lfv = 0, lpwv = 0, lav = 0;
+    // LFO: ph 0..1, v = its output, slightly smoothed
+    struct Lfo { float ph = 0, v = 0, sh = 0; double cycle = -1.0e18; bool fresh = false; };
+    Lfo lfo1, lfo2;
+    double beat = 0;           // the song position at the next control(), while beatOn
+    bool beatOn = false;
+    double beatsPerSample() const { return (double) tempo / (60.0 * (double) sr); }
+    float chTouch = 0, poly[128] {}, polyMax = 0, kt = 0.01f;
+    bool polyForAll = false;
+    float tuneA = 440.0f, tuneOct = 0.0f;
+    float touch (float pressed, float wheelNow) const
+    {
+        const int source = (int) q[pid::tcs];  // Aftertouch / Mod Wheel / Both
+        return source == 0 ? pressed : source == 1 ? wheelNow : std::max (pressed, wheelNow);
+    }
+    float touchTarget (const Voice& x) const { return touch (std::max (chTouch, polyForAll ? polyMax : poly[x.n]), wheel.v); }
+    float lpv = 0, lfv = 0, lpwv = 0, lav = 0;
     uint32_t tick = 0, ageCounter = 0, rng = kSeed;
     int turn = 0;  // Poly: the voice whose turn it is
     float dd = 1, dn2 = 1;
@@ -855,7 +941,8 @@ private:
         switch (i)
         {
             case o1w: case o1o: case o2w: case o2o: case o2s: case o2k: case sync: case o3w: case o3o: case ft: case fsm:
-            case pmF: case pmPW: case pmC: case lw: case lwh: case vm: case dsy: case phS: return true;
+            case pmF: case pmPW: case pmC: case lw: case lwh: case vm: case dsy: case phS:
+            case lsy: case l2w: case l2s: case tcs: case stk: return true;
             default: return false;
         }
     }
@@ -872,13 +959,14 @@ private:
     static bool isFrequency (int i)
     {
         using namespace pid;
-        return i == fc || i == hpf || i == lr || i == dhc || i == dlc || i == rvl || i == eqMf || i == phR || i == o2hz;
+        return i == fc || i == hpf || i == lr || i == dhc || i == dlc || i == rvl || i == eqMf || i == phR || i == o2hz || i == l2r;
     }
 
     void syncDiscrete()
     {
         for (int i : { pid::o1w, pid::o1o, pid::o2w, pid::o2o, pid::o2s, pid::o2k, pid::sync, pid::o3w, pid::o3o, pid::ft, pid::fsm,
-                       pid::pmF, pid::pmPW, pid::pmC, pid::lw, pid::lwh, pid::dsy, pid::phS })
+                       pid::pmF, pid::pmPW, pid::pmC, pid::lw, pid::lwh, pid::dsy, pid::phS,
+                       pid::lsy, pid::l2w, pid::l2s, pid::tcs, pid::stk })
             q[i] = p[i];
         if (q[pid::sync] < 0.5f)
             for (auto& x : v) x.fix = 0.0f;
@@ -893,6 +981,8 @@ private:
     {
         x.detPos = x.panPos = j >= 0 && cnt > 1 ? ((float) j / (float) (cnt - 1)) * 2.0f - 1.0f : 0.0f;
         if (j < 0) x.panPos = x.pb;
+        x.ownPlace = j < 0;
+        x.lev = 1.0f;
     }
 
     // Voice Mode changed while notes sound (also by choosing another voice): the newest key goes on without a new attack,
@@ -1192,6 +1282,7 @@ private:
         if (x.dying) { x.ae *= shape (x.kill); x.kill = 1.0f; x.dying = false; }  // a note right after panic
         const bool silent = ! x.act || x.ae < 1.0e-3f;
         x.act = true;
+        if (silent) x.touch = touchTarget (x);
         controlVoice (x);
         // velocity and pan start at the new note's values, unless the voice is still sounding: then they glide there
         if (silent) { x.va.jump (x.va.t); x.gl.jump (x.gl.t); x.gr.jump (x.gr.t); x.trem.jump (x.trem.t); x.gliding = false; }
@@ -1244,20 +1335,10 @@ private:
             updateTilt();
             chRate = std::exp2 (2.0f * q[pid::chR]);   // 0 → exactly 1
         }
-        lph += q[pid::lr] * dt;
-        bool wrapped = false;
-        if (lph >= 1.0f) { lph -= 1.0f; wrapped = true; }
-        float l;
-        switch ((int) q[pid::lw])
-        {
-            case 0: l = 1.0f - 4.0f * std::abs (lph - 0.5f); break;
-            case 1: l = std::sin (2.0f * pi * lph); break;
-            case 2: l = 1.0f - 2.0f * lph; break;
-            case 3: l = lph < 0.5f ? 1.0f : -1.0f; break;
-            default: if (wrapped) sh = rnd(); l = sh; break;
-        }
-        lv += (l - lv) * 0.35f;
-        const float L = lv * (q[pid::lwh] > 0.5f ? wheel.v : 1.0f);
+        runLfo (lfo1, (int) q[pid::lw], q[pid::lr], (int) q[pid::lsy], dt);
+        runLfo (lfo2, (int) q[pid::l2w], q[pid::l2r], (int) q[pid::l2s], dt);
+        if (beatOn) beat += 8.0 * beatsPerSample();
+        const float L = lfo1.v * (q[pid::lwh] > 0.5f ? wheel.v : 1.0f);
         lpv = L * q[pid::lp] * q[pid::lp] * 12.0f;
         lfv = L * q[pid::lf] * 4.0f;
         lpwv = L * q[pid::lpw];
@@ -1265,6 +1346,37 @@ private:
         for (auto& x : v) if (x.act) { x.lt += dt; controlVoice (x); }
         hg = std::tan (pi * std::min (q[pid::hpf], fs * 0.42f) / fs);
         hk = 1.0f / (1.0f + 1.41421356f * hg + hg * hg);
+    }
+
+    void runLfo (Lfo& o, int shape, float rate, int sync, float dt)
+    {
+        bool wrapped = false;
+        const float beats = lfoBeats (sync);
+        if (sync > 0 && beatOn)
+        {
+            const double pos = beat / beats, cycle = std::floor (pos);
+            o.ph = std::min ((float) (pos - cycle), 0.999999f);
+            // a new cycle; not when the host's position only steps back by a sample or two
+            if (cycle != o.cycle && ! (cycle == o.cycle - 1.0 && o.ph > 0.99f)) { o.cycle = cycle; wrapped = true; }
+        }
+        else
+        {
+            o.ph += (sync > 0 ? tempo / (60.0f * beats) : rate) * dt;
+            if (o.ph >= 1.0f) { o.ph -= 1.0f; wrapped = true; }
+            o.cycle = -1.0e18;
+        }
+        wrapped |= o.fresh;
+        o.fresh = false;
+        float l;
+        switch (shape)
+        {
+            case 0: l = 1.0f - 4.0f * std::abs (o.ph - 0.5f); break;
+            case 1: l = std::sin (2.0f * pi * o.ph); break;
+            case 2: l = 1.0f - 2.0f * o.ph; break;
+            case 3: l = o.ph < 0.5f ? 1.0f : -1.0f; break;
+            default: if (wrapped) o.sh = rnd(); l = o.sh; break;
+        }
+        o.v += (l - o.v) * 0.35f;
     }
 
     void controlVoice (Voice& x)
@@ -1277,22 +1389,27 @@ private:
 
         // LFO delay: each voice's modulation fades in over "ldl" seconds from its note-on
         const float fade = q[pid::ldl] > 0.001f ? std::min (1.0f, x.lt / q[pid::ldl]) : 1.0f;
-        x.trem.t = 1.0f - q[pid::la] * fade * (0.5f - 0.5f * lav);
+        // Aftertouch: once the key is up, the tail keeps the last touch
+        if (x.on) x.touch += (touchTarget (x) - x.touch) * kt;
+        // level: tremolo from both LFOs, and up to +12 dB from touch
+        x.trem.t = (1.0f - q[pid::la] * fade * (0.5f - 0.5f * lav)) * (1.0f - q[pid::l2a] * (0.5f - 0.5f * lfo2.v)) * (1.0f + 3.0f * q[pid::tcl] * x.touch);
+        const float vibrato = lfo2.v * q[pid::l2p] * q[pid::l2p] * 12.0f + lfo1.v * x.touch * q[pid::tcv] * q[pid::tcv] * 2.0f;
 
         const float c = vin * 3.5f;
-        const float base = x.sn + bend * q[pid::pb] + x.detPos * q[pid::ud] * 0.35f + lpv * fade;
+        const float base = x.sn + bend * q[pid::pb] + x.detPos * q[pid::ud] * 0.35f + lpv * fade + vibrato;
         const float pe = q[pid::pmF] > 0.5f ? q[pid::pmFe] * x.fe * 24.0f : 0.0f;
         const float n1 = base + (q[pid::o1o] - 2) * 12 + pe + x.dn[0] * c + x.tol[0] * vin * 0.06f;
         const float n2 = base + (q[pid::o2o] - 2) * 12 + q[pid::o2s] + q[pid::o2f] / 100.0f + x.dn[1] * c + x.tol[1] * vin * 0.06f;
         const float n3 = base + (q[pid::o3o] - 2) * 12 + q[pid::o3f] / 100.0f + x.dn[2] * c + x.tol[2] * vin * 0.06f;
-        auto inc = [this] (float nn) { return std::min (440.0f * std::exp2 ((nn - 69.0f) / 12.0f) / fs, 0.45f); };
+        auto inc = [this] (float nn) { return std::min (tuneA * std::exp2 ((nn - 69.0f) / 12.0f) / fs, 0.45f); };
         x.i1 = inc (n1); x.i2 = inc (n2); x.i3 = inc (n3);
         // Osc B off the keyboard: no bend, glide, LFO or detune either, only the voice's own tolerance and drift
         if (q[pid::o2k] < 0.5f) x.i2 = q[pid::o2hz] * std::exp2 ((x.dn[1] * c + x.tol[1] * vin * 0.06f) / 12.0f) / fs;
 
         const float vf = 1.0f - q[pid::fvel] + q[pid::fvel] * x.vel;
         const float oc = std::log2 (q[pid::fc]) + q[pid::fenv] * x.fe * 8.0f * vf + q[pid::fkey] * (x.sn - 60.0f) / 12.0f + lfv * fade
-                       + (q[pid::pmC] > 0.5f ? q[pid::pmFe] * x.fe * 5.0f : 0.0f) + x.tol[3] * vin * 0.2f + x.dn[3] * vin * 0.4f;
+                       + (q[pid::pmC] > 0.5f ? q[pid::pmFe] * x.fe * 5.0f : 0.0f) + x.tol[3] * vin * 0.2f + x.dn[3] * vin * 0.4f
+                       + lfo2.v * q[pid::l2f] * 4.0f + x.touch * q[pid::tcf] * 5.0f + q[pid::fkey] * tuneOct;
         const float fc = std::max (16.0f, std::min ({ std::exp2 (oc), 22000.0f, fs * 0.42f }));
         x.g = std::tan (pi * fc / fs);
         x.k = q[pid::fr] * 4.4f;
@@ -1308,12 +1425,13 @@ private:
         x.cr2 = std::exp (-4.0f / (q[pid::frl] * tf * fs));
 
         auto cl = [] (float y) { return std::clamp (y, 0.02f, 0.98f); };
-        x.pw1 = cl (q[pid::o1pw] + lpwv * fade * 0.45f + (q[pid::pmPW] > 0.5f ? q[pid::pmFe] * x.fe * 0.45f : 0.0f));
-        x.pw2 = cl (q[pid::o2pw] + lpwv * fade * 0.45f);
-        x.va.t = 1.0f - q[pid::avel] + q[pid::avel] * x.vel;
-        // Unison: all places at once, as wide as Stereo Spread says. Poly: each note is heard at a place of its own, and the ear is
+        const float pwm2 = lfo2.v * q[pid::l2pw] * 0.45f;
+        x.pw1 = cl (q[pid::o1pw] + lpwv * fade * 0.45f + pwm2 + (q[pid::pmPW] > 0.5f ? q[pid::pmFe] * x.fe * 0.45f : 0.0f));
+        x.pw2 = cl (q[pid::o2pw] + lpwv * fade * 0.45f + pwm2);
+        x.va.t = (1.0f - q[pid::avel] + q[pid::avel] * x.vel) * x.lev;
+        // Unison and Stack: all places at once, as wide as Stereo Spread says. Poly: each note is heard at a place of its own, and the ear is
         // finer there, so the knob opens slowly (its square): 50% moves a note by up to 3.5 dB, 100% all the way to one side
-        const float spread = q[pid::vm] < 0.5f ? q[pid::spr] * q[pid::spr] : q[pid::spr];
+        const float spread = x.ownPlace ? q[pid::spr] * q[pid::spr] : q[pid::spr];
         const float pan = std::clamp (x.panPos * spread, -1.0f, 1.0f);
         if (pan != x.panNow)
         {

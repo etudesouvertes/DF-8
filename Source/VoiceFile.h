@@ -58,6 +58,8 @@ inline bool isAddedLater (const juce::String& paramId)
         "phSt", "phS", "phR", "phD", "phF", "phM", "fxPha",  // フェイザー
         "drt", "drn", "chR", "chD", "chM",       // ドライブの Type・Tone、コーラスの Rate・Depth・Mix
         "o2k", "o2hz",                           // Osc B の Key・Freq
+        "lsy", "l2w", "l2s", "l2r", "l2p", "l2f", "l2pw", "l2a",  // LFO の Sync、LFO 2
+        "tcs", "tcf", "tcv", "tcl", "stk",       // アフタータッチ、Poly の Stack
     };
     return later.contains (paramId)
         || paramId.startsWith ("arp");  // アルペジエーター

@@ -26,6 +26,10 @@ enum Id
     drt, drn,                       // ドライブ: Type・Tone（あとから足した）
     chR, chD, chM,                  // コーラス: Rate・Depth・Mix（あとから足した。初期値はモードごとの前の値のまま）
     o2k, o2hz,                      // Osc B: Key（鍵を追うか）・Freq（追わないときの周波数）（あとから足した。初期値は追う）
+    lsy,                            // LFO: Sync（あとから足した。初期値はオフ）
+    l2w, l2s, l2r, l2p, l2f, l2pw, l2a,  // LFO 2: Wave・Sync・Rate・行き先ごとの深さ（あとから足した。初期値は深さ 0）
+    tcs, tcf, tcv, tcl,             // アフタータッチ: Source・Filter・Vibrato・Level（あとから足した。初期値は深さ 0）
+    stk,                            // Poly で 1 音に重ねるボイスの数（あとから足した。初期値は重ねない）
     arpOn, arpMode, arpOct, arpRate, arpLen, arpSwing, arpLatch, arpBpm,
     arpStep,  // ここから拍ごとの値: Velocity ×32、Gate ×32、Octave ×32、Play ×32（arpStepId で番号を出す）
     NUM = arpStep + 4 * kArpSteps
