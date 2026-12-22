@@ -97,7 +97,7 @@ public:
     std::atomic<bool> arpPanic { false };     // Panic: Latch で残した和音も止める
     void resetArpSteps();                     // 拍の値を全部初期値に（元に戻すは 1 回分）
 
-    static constexpr const char* kStartupVoice = "SEM Brass.df8";  // 起動したときの音色（同梱の音色のファイル名）
+    static constexpr const char* kStartupVoice = "DF SEM Brass.df8";  // 起動したときの音色（同梱の音色のファイル名）
 
 private:
     df8::Engine engine;

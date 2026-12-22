@@ -715,8 +715,8 @@ void DF8Processor::setStateInformation (const void* data, int sizeInBytes)
             }
             else if (vt.hasProperty ("program"))
             {
-                static const char* oldPresets[] { "SEM Brass", "Ladder Bass", "Poly Mod Bell", "Sync Lead",
-                                                  "Analog Pad", "Unison Monster", "SEM Notch Funk", "Init" };
+                static const char* oldPresets[] { "DF SEM Brass", "DF Ladder Bass", "DF Poly Mod Bell", "DF Sync Lead",
+                                                  "DF Analog Pad", "DF Unison Monster", "DF SEM Notch Funk", "Init" };
                 const int old = (int) vt.getProperty ("program");
                 info.name = juce::isPositiveAndBelow (old, (int) std::size (oldPresets)) ? oldPresets[old] : "Init";
             }

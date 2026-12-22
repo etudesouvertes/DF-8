@@ -14,10 +14,21 @@
 //   - 同梱の版が変わった音色は、ユーザーが手を加えていても上書きする（直した音色は別のバンクに保存してもらう）
 //   - 版が変わっていない音色には触れない。消した音色（ごみ箱に入る）は戻さない
 //   - 新しく増えた音色は書き出す
+//   - 名前を変えた音色（renamed）: 前の名前のファイルは、手を加えていなければ消して新しい名前で書き出す。
+//     手を加えていれば残す。前の名前のファイルを消していたら、新しい名前でも書き出さない
 namespace FactoryVoices
 {
 inline constexpr const char* kBank = "Factory";
 inline constexpr const char* kVersionsKey = "factoryVoiceVersions";  // { ファイル名: 指紋 }
+
+// 名前を変えた同梱の音色 { 前のファイル名, 今のファイル名 }
+struct Rename { const char* from; const char* to; };
+inline constexpr Rename renamed[] {
+    { "Analog Pad.df8", "DF Analog Pad.df8" },         { "Ladder Bass.df8", "DF Ladder Bass.df8" },
+    { "Poly Mod Bell.df8", "DF Poly Mod Bell.df8" },   { "SEM Brass.df8", "DF SEM Brass.df8" },
+    { "SEM Notch Funk.df8", "DF SEM Notch Funk.df8" }, { "Sync Lead.df8", "DF Sync Lead.df8" },
+    { "Unison Monster.df8", "DF Unison Monster.df8" },
+};
 
 struct Item
 {
@@ -80,6 +91,23 @@ inline int install (const std::vector<Item>& items)
             versions->setProperty (p.name, p.value);
     juce::var versionsVar (versions);
     const auto dir = folder();
+    for (const auto& r : renamed)
+    {
+        const juce::Identifier from (r.from), to (r.to);
+        if (! versions->hasProperty (from) || versions->hasProperty (to))
+            continue;  // 前の名前で書き出したことがない（新しく入れた）か、もう済んだ
+        const auto old = dir.getChildFile (r.from);
+        juce::MemoryBlock mb;
+        if (! old.existsAsFile())
+            versions->setProperty (to, juce::String());  // 消していた → 新しい名前でも戻さない（下で「消した音色」になる）
+        else if (old.loadFileAsData (mb) && fingerprint (mb.getData(), mb.getSize()) == versions->getProperty (from).toString())
+        {
+            if (! old.deleteFile())
+                continue;  // 消せなかった: 次の起動でもう一度
+        }
+        // 手を加えたファイルは残す（新しい名前の音色は下で書き出す）
+        versions->removeProperty (from);
+    }
     int written = 0;
     for (const auto& item : items)
     {

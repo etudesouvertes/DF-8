@@ -96,11 +96,11 @@ void fileFormatTest (const juce::File& root)
         ordered = ordered && ca >= 0 && cb >= 0 && (ca < cb || (ca == cb && na.compareNatural (nb) < 0));
     }
     check ("Program list = Init + every factory voice, sorted by category then name",
-           ordered && names.contains ("Brass: SEM Brass") && names.contains ("Bass: Ladder Bass"),
+           ordered && names.contains ("Brass: DF SEM Brass") && names.contains ("Bass: DF Ladder Bass"),
            names.joinIntoString (", "));
-    check ("Starts with SEM Brass, unmodified, no undo history",
-           p.getVoiceInfo().name == "SEM Brass" && ! p.isVoiceModified() && ! p.canUndo(), p.getVoiceInfo().name);
-    check ("SEM Brass values come from the file", std::abs (value (p, "fc") - 520.0f) < 0.01f && (int) value (p, "ft") == 2,
+    check ("Starts with DF SEM Brass, unmodified, no undo history",
+           p.getVoiceInfo().name == "DF SEM Brass" && ! p.isVoiceModified() && ! p.canUndo(), p.getVoiceInfo().name);
+    check ("DF SEM Brass values come from the file", std::abs (value (p, "fc") - 520.0f) < 0.01f && (int) value (p, "ft") == 2,
            juce::String (value (p, "fc")));
 
     int badFactory = 0;
@@ -114,7 +114,23 @@ void fileFormatTest (const juce::File& root)
             ++badFactory;
     }
     check ("Every factory voice has all values, a category, and a file name matching its name",
-           badFactory == 0 && FactoryVoices::embedded().size() == 217, juce::String (badFactory) + " bad");
+           badFactory == 0 && FactoryVoices::embedded().size() == 246, juce::String (badFactory) + " bad");
+
+    // アルペジエーターを入れた同梱の音色（名前が DF Arp で始まり、タグ Arp が付いている）
+    int arpVoices = 0, arpMismatch = 0;
+    for (const auto& item : FactoryVoices::embedded())
+    {
+        const auto v = juce::JSON::parse (juce::String::fromUTF8 (item.data, item.size));
+        const bool on = v["params"]["arpOn"].toString() == "On";
+        const bool named = item.fileName.startsWith ("DF Arp ");
+        bool tagged = false;
+        if (const auto* tags = v["tags"].getArray())
+            tagged = tags->contains ("Arp");
+        arpVoices += on ? 1 : 0;
+        arpMismatch += (on != named || on != tagged) ? 1 : 0;
+    }
+    check ("Arp factory voices: 14, each named DF Arp and tagged Arp", arpVoices == 14 && arpMismatch == 0,
+           juce::String (arpVoices) + " on, " + juce::String (arpMismatch) + " mismatched");
 
     // 保存して読み直すと同じ値
     p.randomise();
@@ -212,9 +228,9 @@ void fileFormatTest (const juce::File& root)
     check ("Init is one undo step", p.undo() && p.getVoiceInfo().name == "Round Trip");
 
     // DAW のプログラム
-    const int bassProgram = names.indexOf ("Bass: Ladder Bass");
+    const int bassProgram = names.indexOf ("Bass: DF Ladder Bass");
     p.setCurrentProgram (bassProgram);
-    check ("Choosing a program loads the factory voice", p.getVoiceInfo().name == "Ladder Bass" && p.getCurrentProgram() == bassProgram
+    check ("Choosing a program loads the factory voice", p.getVoiceInfo().name == "DF Ladder Bass" && p.getCurrentProgram() == bassProgram
                                                              && (int) value (p, "vm") == 2, p.getVoiceInfo().name);
     p.setCurrentProgram (0);
     check ("Program 0 is Init", p.getVoiceInfo().name == "Init" && p.getCurrentProgram() == 0);
@@ -285,7 +301,7 @@ void stateTest (const juce::File& root)
         DF8Processor c;
         c.setStateInformation (old.getData(), (int) old.getSize());
         check (juce::String ("Old state (") + tag + ") gets the old preset name, not modified, no file",
-               c.getVoiceInfo().name == "Analog Pad" && ! c.isVoiceModified() && c.getVoiceFile() == juce::File()
+               c.getVoiceInfo().name == "DF Analog Pad" && ! c.isVoiceModified() && c.getVoiceFile() == juce::File()
                    && std::abs (value (c, "fc") - 850.0f) < 0.01f && c.getCurrentProgram() == 0,
                c.getVoiceInfo().name + " " + juce::String (value (c, "fc")));
     }
@@ -414,15 +430,15 @@ void factoryTest (const juce::File& root)
     const auto dir = FactoryVoices::folder();
     check ("First install writes every voice", FactoryVoices::install (items) == (int) items.size() && dir.findChildFiles (juce::File::findFiles, false).size() == (int) items.size());
     check ("Second install writes nothing", FactoryVoices::install (items) == 0);
-    dir.getChildFile ("Sync Lead.df8").deleteFile();
-    const auto bass = dir.getChildFile ("Ladder Bass.df8");
+    dir.getChildFile ("DF Sync Lead.df8").deleteFile();
+    const auto bass = dir.getChildFile ("DF Ladder Bass.df8");
     bass.replaceWithText ("edited by the user");
     check ("Deleted voices are not brought back, edited ones are left while the bundled version is the same",
-           FactoryVoices::install (items) == 0 && ! dir.getChildFile ("Sync Lead.df8").exists() && bass.loadFileAsString() == "edited by the user");
+           FactoryVoices::install (items) == 0 && ! dir.getChildFile ("DF Sync Lead.df8").exists() && bass.loadFileAsString() == "edited by the user");
     auto changed = items;
     juce::MemoryBlock newer;
     for (auto& it : changed)
-        if (it.fileName == "Ladder Bass.df8")
+        if (it.fileName == "DF Ladder Bass.df8")
         {
             newer.append (it.data, (size_t) it.size);
             newer.append (" ", 1);
@@ -430,6 +446,31 @@ void factoryTest (const juce::File& root)
             it.size = (int) newer.getSize();
         }
     check ("A new bundled version overwrites the user's copy", FactoryVoices::install (changed) == 1 && bass.loadFileAsString().startsWith ("{"));
+
+    // 名前を変えた音色: 前の名前で書き出してあった Documents の Factory
+    root.deleteRecursively();
+    {
+        dir.createDirectory();
+        auto* versions = new juce::DynamicObject();
+        auto writeOld = [&] (const char* name, const juce::String& bundled, const juce::String& onDisk)
+        {
+            dir.getChildFile (name).replaceWithText (onDisk);
+            versions->setProperty (name, FactoryVoices::fingerprint (bundled.toRawUTF8(), bundled.getNumBytesAsUTF8()));
+        };
+        writeOld ("SEM Brass.df8", "old brass", "old brass");        // 手を加えていない
+        writeOld ("Sync Lead.df8", "old lead", "edited by the user");  // 手を加えた
+        writeOld ("Analog Pad.df8", "old pad", "old pad");
+        dir.getChildFile ("Analog Pad.df8").deleteFile();             // 消した
+        AppSettings::setValue (FactoryVoices::kVersionsKey, juce::var (versions));
+    }
+    const int written = FactoryVoices::install (items);
+    check ("Renamed voices: an untouched old file is replaced, an edited one is kept, a deleted one stays deleted",
+           written == (int) items.size() - 1
+               && ! dir.getChildFile ("SEM Brass.df8").exists() && dir.getChildFile ("DF SEM Brass.df8").existsAsFile()
+               && dir.getChildFile ("Sync Lead.df8").loadFileAsString() == "edited by the user" && dir.getChildFile ("DF Sync Lead.df8").existsAsFile()
+               && ! dir.getChildFile ("Analog Pad.df8").exists() && ! dir.getChildFile ("DF Analog Pad.df8").exists(),
+           juce::String (written) + " written");
+    check ("Renamed voices: the next install changes nothing", FactoryVoices::install (items) == 0 && dir.getChildFile ("Sync Lead.df8").existsAsFile());
 
     DF8Processor p;
     check ("Startup voice is linked to the Factory file", p.getVoiceFile() == dir.getChildFile (DF8Processor::kStartupVoice), p.getVoiceFile().getFullPathName());

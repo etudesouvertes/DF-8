@@ -2,7 +2,7 @@
   "format": "DF-8 Voice",
   "version": 1,
   "app": "DF-8 0.1.0",
-  "name": "Sync Lead",
+  "name": "DF Sync Lead",
   "category": "Lead",
   "tags": [
     "Bright",

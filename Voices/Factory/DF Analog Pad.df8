@@ -2,7 +2,7 @@
   "format": "DF-8 Voice",
   "version": 1,
   "app": "DF-8 0.1.0",
-  "name": "Analog Pad",
+  "name": "DF Analog Pad",
   "category": "Pad",
   "tags": [
     "Warm",

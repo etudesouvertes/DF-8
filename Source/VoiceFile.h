@@ -28,7 +28,7 @@ inline const juce::StringArray& categories()
 inline const juce::StringArray& standardTags()
 {
     static const juce::StringArray t { "Bright", "Dark", "Soft", "Hard", "Fat", "Thin", "Metallic", "Warm", "Punchy",
-                                       "Slow Attack", "Long Tail", "Evolving", "Mono", "Unison", "WIP" };
+                                       "Slow Attack", "Long Tail", "Evolving", "Mono", "Unison", "Arp", "WIP" };
     return t;
 }
 
