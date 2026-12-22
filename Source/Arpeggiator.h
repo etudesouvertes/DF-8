@@ -45,7 +45,7 @@ public:
         reset();
     }
 
-    // 何も鳴らさずに全部忘れる（鳴っている音は呼ぶ側で止める）
+    // 何も鳴らさずに、押さえている鍵も Latch の和音も全部忘れる（鳴っている音は呼ぶ側で止める。Panic など）
     void reset()
     {
         std::fill (std::begin (phys), std::end (phys), false);
@@ -98,9 +98,6 @@ public:
             if (phys[n])
                 held[numHeld++] = { n, physVel[n] };
     }
-
-    // Latch で残っている和音も含めて、並びを空にする（Panic）
-    void clearHeld() { numHeld = 0; }
 
     // --- 時刻
     // ブロックの頭で呼ぶ。hostPpq は DAW が再生中のときの位置（四分音符単位）、止まっているときは NaN
@@ -199,7 +196,7 @@ public:
         grid = end;
     }
 
-    // 鳴っている音を全部すぐ止める（切ったとき・Panic）
+    // 鳴っている音を全部すぐ止める（切ったとき・バイパスしたとき）
     template <class Emit>
     void releaseAll (Emit&& emit)
     {

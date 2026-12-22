@@ -10,7 +10,7 @@
   ],
   "comment": "ARP style sample and hold: random steps from the LFO jump the pitch and the filter, the classic bubbling. Hall reverb.",
   "created": "2026-12-21T08:46:04.276+09:00",
-  "modified": "2026-12-21T12:05:47.753+09:00",
+  "modified": "2026-12-23T05:36:57.197+09:00",
   "params": {
     "o1w": "Saw",
     "o1o": "8'",
@@ -66,7 +66,7 @@
     "ud": 0.3,
     "gl": 0.0,
     "vin": 0.35,
-    "spr": 0.8,
+    "spr": 0.6,
     "pb": 2,
     "cho": "Off",
     "drv": 0.15,

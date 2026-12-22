@@ -8,9 +8,9 @@
     "Warm",
     "Soft"
   ],
-  "comment": "EMS style organ: a sine at 16', a square at 8' and a triangle at 4', gently out of tune. Real spring reverb.",
+  "comment": "EMS style organ: a sine at 16', a square at 8' and a triangle at 4', gently out of tune. Spring reverb.",
   "created": "2026-12-21T09:20:11.720+09:00",
-  "modified": "2026-12-21T12:05:47.753+09:00",
+  "modified": "2026-12-23T01:37:50.340+09:00",
   "params": {
     "o1w": "Pulse",
     "o1o": "8'",

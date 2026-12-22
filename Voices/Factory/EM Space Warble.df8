@@ -9,9 +9,9 @@
     "Metallic",
     "Bright"
   ],
-  "comment": "EMS style warble: ring-modulated oscillators, the S&H LFO jumps the pitch, long springy echoes. Real spring reverb.",
+  "comment": "EMS style warble: ring-modulated oscillators, the S&H LFO jumps the pitch, a long spring reverb.",
   "created": "2026-12-21T09:20:11.720+09:00",
-  "modified": "2026-12-21T12:05:47.753+09:00",
+  "modified": "2026-12-23T05:36:57.197+09:00",
   "params": {
     "o1w": "Saw",
     "o1o": "8'",
@@ -67,7 +67,7 @@
     "ud": 0.3,
     "gl": 0.0,
     "vin": 0.65,
-    "spr": 0.9,
+    "spr": 0.6,
     "pb": 2,
     "cho": "Off",
     "drv": 0.15,

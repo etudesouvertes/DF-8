@@ -10,9 +10,9 @@
     "Long Tail",
     "Evolving"
   ],
-  "comment": "ARP style pad: saw and a slowly swept pulse through a 12 dB filter, ensemble I+II, long release. String ensemble, hall reverb.",
+  "comment": "ARP style pad: saw and a slowly swept pulse through a 12 dB filter, a long release. Three-phase string ensemble, hall reverb.",
   "created": "2026-12-21T08:46:04.276+09:00",
-  "modified": "2026-12-21T12:05:47.753+09:00",
+  "modified": "2026-12-23T01:37:50.340+09:00",
   "params": {
     "o1w": "Saw",
     "o1o": "8'",

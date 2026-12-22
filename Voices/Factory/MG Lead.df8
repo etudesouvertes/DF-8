@@ -9,9 +9,9 @@
     "Bright",
     "Mono"
   ],
-  "comment": "Moog style lead: two saws and a square, a resonant driven ladder, glide and vibrato on the wheel. Vibrato fades in, plate reverb.",
+  "comment": "Moog style lead: two saws and a square, a resonant driven ladder, with glide. Vibrato fades in, plate reverb.",
   "created": "2026-12-21T07:12:47.915+09:00",
-  "modified": "2026-12-21T12:05:47.753+09:00",
+  "modified": "2026-12-23T01:37:50.340+09:00",
   "params": {
     "o1w": "Saw",
     "o1o": "8'",

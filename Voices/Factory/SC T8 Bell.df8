@@ -8,9 +8,9 @@
     "Metallic",
     "Long Tail"
   ],
-  "comment": "Prophet-T8 style bell: triangles a tritone apart through the ring modulator, brighter the harder you play, a long hall.",
+  "comment": "Prophet-T8 style bell: triangles an octave and a tritone apart through the ring modulator, brighter the harder you play, a long hall.",
   "created": "2026-12-21T13:56:58.607+09:00",
-  "modified": "2026-12-21T13:56:58.607+09:00",
+  "modified": "2026-12-23T01:37:50.340+09:00",
   "params": {
     "o1w": "Tri",
     "o1o": "8'",

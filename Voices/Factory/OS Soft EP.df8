@@ -10,7 +10,7 @@
   ],
   "comment": "OSCar style electric piano: a triangle with a quiet saw an octave up, a little drive for bark, a tremolo.",
   "created": "2026-12-21T14:37:37.387+09:00",
-  "modified": "2026-12-21T14:37:37.387+09:00",
+  "modified": "2026-12-23T01:36:35.188+09:00",
   "params": {
     "o1w": "Tri",
     "o1o": "8'",
@@ -38,7 +38,7 @@
     "fenv": 0.4,
     "fkey": 0.6,
     "fvel": 0.55,
-    "fmo": 0.3,
+    "fmo": 0.0,
     "hpf": 20.0,
     "fa": 0.001,
     "fd": 0.6,

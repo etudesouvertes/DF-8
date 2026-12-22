@@ -11,7 +11,7 @@
   ],
   "comment": "Arp in Chord mode: the held chord is chopped into a 16-step gate rhythm with ties. Phaser and a long hall.",
   "created": "2026-12-22T17:16:09.704+09:00",
-  "modified": "2026-12-22T17:16:09.704+09:00",
+  "modified": "2026-12-23T01:37:26.177+09:00",
   "params": {
     "o1w": "Saw",
     "o1o": "8'",
@@ -77,7 +77,7 @@
     "rvt": "Hall",
     "rvd": 3.0,
     "rvm": 0.25,
-    "vol": 0.51,
+    "vol": 0.642,
     "dmd": "Stereo",
     "dsy": "1/8",
     "dhc": 3291.0,

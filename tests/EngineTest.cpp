@@ -2,12 +2,55 @@
 #include "../Source/SynthEngine.h"
 #include "../Source/Arpeggiator.h"
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
+#include <functional>
 #include <initializer_list>
+#include <memory>
+#include <string>
+#include <thread>
 #include <utility>
 #include <cstdio>
 #include <vector>
+
+// 互いに関係のない検査をまとめて走らせる（CPU のコアに分けて、結果は順に出す）
+struct Check
+{
+    std::string name;
+    std::function<bool (std::string& detail)> run;
+};
+
+static bool runChecks (const char* group, const std::vector<Check>& checks)
+{
+    std::vector<char> passed (checks.size(), 0);
+    std::vector<std::string> details (checks.size());
+    std::atomic<size_t> next { 0 };
+    std::vector<std::thread> threads;
+    const auto cores = std::max (1u, std::thread::hardware_concurrency());
+    for (unsigned t = 0; t < std::min ({ cores, 12u, (unsigned) checks.size() }); ++t)
+        threads.emplace_back ([&]
+        {
+            for (size_t i; (i = next++) < checks.size();)
+                passed[i] = checks[i].run (details[i]) ? 1 : 0;
+        });
+    for (auto& t : threads) t.join();
+    bool ok = true;
+    for (size_t i = 0; i < checks.size(); ++i)
+    {
+        std::printf ("%s: %-46s %-32s %s\n", group, checks[i].name.c_str(), details[i].c_str(), passed[i] ? "ok" : "FAIL");
+        ok &= passed[i] != 0;
+    }
+    return ok;
+}
+
+template <typename... Args>
+static std::string text (const char* format, Args... args)
+{
+    char s[200];
+    std::snprintf (s, sizeof (s), format, args...);
+    return s;
+}
 
 // アルペジエーター: 決めた時刻に決めた音を鳴らす・止めるか
 struct ArpEv { long t; bool on; int n; };
@@ -177,14 +220,16 @@ static const float defs[pid::NUM] = {
     0,0,1000,0, 0,0,.5f,.7f,.3f,.5f, 0,0,
     0,0, 0,1,.5f };  // EQ・フェイザー（初期値はオフ）、ドライブの Type・Tone、コーラスの Rate・Depth・Mix  // ディレイ・リバーブの追加分とエフェクトのオン / オフ
 
-struct Case { const char* name; std::initializer_list<std::pair<int, float>> v; };
+struct Set { int id; float value; };  // つまみ 1 つの設定
+
+struct Case { const char* name; std::initializer_list<Set> v; };
 
 // つまみ・スイッチを鳴らしながら変えても段差（プチッ）が出ないか。暗い持続音（いちばん目立つ）で、変えてからの 0.45 秒の
 // 2 階差分の山を、変える前・落ち着いた後の山と比べる（+6 dB を超えたら失敗）。そのあと値がきちんと設定に落ち着くか
 static bool smoothTests()
 {
     using namespace pid;
-    using PV = std::initializer_list<std::pair<int, float>>;
+    using PV = std::initializer_list<Set>;
     struct Case { const char* name; PV base; PV change; };
     const Case cases[] = {
         { "volume jump",              { {vol,.2f} }, { {vol,1} } },
@@ -207,10 +252,11 @@ static bool smoothTests()
     };
     const double sr = 48000;
     const int B = 512, t0 = B * 300, len = t0 + B * 200;
-    std::vector<float> L ((size_t) len), R ((size_t) len);
-    bool ok = true;
+    std::vector<Check> checks;
     for (const auto& c : cases)
+        checks.push_back ({ c.name, [&c, sr, B, t0, len] (std::string& detail)
     {
+        std::vector<float> L ((size_t) len), R ((size_t) len);
         df8::Engine e;
         for (int i = 0; i < NUM; ++i) e.p[i] = defs[i];
         e.p[fc] = 250; e.p[fr] = 0; e.p[fenv] = 0; e.p[aa] = .05f; e.p[as] = 1; e.p[vin] = 0;
@@ -232,11 +278,488 @@ static bool smoothTests()
         };
         const float steady = std::max (peak (t0 - (int) sr / 2, t0), peak (t0 + (int) sr / 2, t0 + (int) sr));
         const double db = 20.0 * std::log10 (peak (t0, t0 + (int) (sr * 0.45)) / steady);
-        const bool pass = db < 6.0 && e.isSettled();
-        ok &= pass;
-        std::printf ("smooth: %-26s %+6.1f dB  %s  %s\n", c.name, db, e.isSettled() ? "settled" : "STILL MOVING", pass ? "ok" : "FAIL");
+        detail = text ("%+6.1f dB  %s", db, e.isSettled() ? "settled" : "STILL MOVING");
+        return db < 6.0 && e.isSettled();
+    } });
+    return runChecks ("smooth", checks);
+}
+
+//==============================================================================
+// ここから下は、使い方の組み合わせで起きる不具合の検査（長く使ったあと・鍵を押したままの切り替え・ペダル・サンプルレート）
+
+namespace df8
+{
+struct EngineTestAccess  // 音源の中をのぞく（SynthEngine.h の friend）
+{
+    static int& reverbPosition (Engine& e) { return e.rv.w; }
+    static int note (const Engine& e, int voice) { return e.v[(size_t) voice].n; }
+    static float pitch (const Engine& e, int voice) { return e.v[(size_t) voice].i1; }
+    static int playing (const Engine& e, int note)  // その鍵を押さえているボイス
+    {
+        for (int i = 0; i < Engine::N; ++i) if (e.voiceState (i) == 2 && e.v[(size_t) i].n == note) return i;
+        return -1;
     }
-    return ok;
+};
+}
+
+using Settings = std::vector<Set>;
+
+// 音源ひとつと、そこから出た音
+struct Take
+{
+    std::unique_ptr<df8::Engine> e = std::make_unique<df8::Engine>();
+    double sr;
+    std::vector<float> L, R;
+
+    Take (const Settings& settings, double rate = 48000.0) : sr (rate)
+    {
+        for (int i = 0; i < pid::NUM; ++i) e->p[i] = defs[i];
+        for (auto [k, v] : settings) e->p[k] = v;
+        e->prepare (sr);
+    }
+    void on (std::initializer_list<int> notes, float vel = 0.8f) { for (int n : notes) e->noteOn (n, vel); }
+    void off (std::initializer_list<int> notes) { for (int n : notes) e->noteOff (n); }
+    void run (double seconds)
+    {
+        const size_t from = L.size(), n = (size_t) (seconds * sr + 0.5);
+        L.resize (from + n);
+        R.resize (from + n);
+        for (size_t i = 0; i < n; i += 256)
+            e->render (L.data() + from + i, R.data() + from + i, (int) std::min<size_t> (256, n - i));
+    }
+    int held() const { int c = 0; for (int i = 0; i < df8::Engine::N; ++i) c += e->voiceState (i) == 2; return c; }
+    size_t at (double seconds) const { return std::min (L.size(), (size_t) (seconds * sr + 0.5)); }
+};
+
+static double dB (double x) { return 20.0 * std::log10 (std::max (x, 1.0e-9)); }
+
+static double rms (const std::vector<float>& x, size_t from, size_t to)
+{
+    double s = 0;
+    for (size_t i = from; i < to; ++i) s += (double) x[i] * x[i];
+    return std::sqrt (s / (double) std::max<size_t> (1, to - from));
+}
+
+// 1 つの周波数の強さ（ハン窓）
+static double partial (const std::vector<float>& x, size_t from, size_t to, double hz, double sr)
+{
+    const double w = 2.0 * 3.14159265358979 * hz / sr, n = (double) (to - from);
+    double re = 0, im = 0;
+    for (size_t i = from; i < to; ++i)
+    {
+        const double h = 0.5 - 0.5 * std::cos (2.0 * 3.14159265358979 * (double) (i - from) / n);
+        re += h * x[i] * std::cos (w * (double) i);
+        im += h * x[i] * std::sin (w * (double) i);
+    }
+    return 4.0 * std::sqrt (re * re + im * im) / n;
+}
+
+// 2 つの録音の違い（片方の大きさに対して）
+static double difference (const std::vector<float>& a, const std::vector<float>& b, size_t from = 0)
+{
+    double d = 0, s = 0;
+    for (size_t i = from; i < std::min (a.size(), b.size()); ++i) { d += (a[i] - b[i]) * (double) (a[i] - b[i]); s += (double) a[i] * a[i]; }
+    return 10.0 * std::log10 (std::max (d, 1.0e-20) / std::max (s, 1.0e-20));
+}
+
+// いちばん鋭い角（2 階差分の山）。段差があると跳ね上がる
+static double corner (const std::vector<float>& x, size_t from, size_t to)
+{
+    double m = 0;
+    for (size_t i = std::max<size_t> (from, 2); i < to; ++i) m = std::max (m, (double) std::abs (x[i] - 2 * x[i - 1] + x[i - 2]));
+    return m;
+}
+
+static const double kC4 = 261.6255653;
+
+static bool situationTests()
+{
+    using namespace pid;
+    std::vector<Check> checks;
+    auto add = [&] (std::string name, std::function<bool (std::string&)> f) { checks.push_back ({ std::move (name), std::move (f) }); };
+
+    // 長く使ったあとのリバーブ: 100 分後の位置から鳴らしても、始めと同じ音か（位置を float で引き算すると、端数が消えて荒れる）
+    for (int type = 0; type < 3; ++type)
+        add (text ("reverb type %d after 100 minutes", type), [type] (std::string& detail)
+        {
+            Take a ({ { rvt, (float) type }, { rvm, 1 } }), b ({ { rvt, (float) type }, { rvm, 1 } });
+            df8::EngineTestAccess::reverbPosition (*b.e) = 100 * 60 * 48000;
+            for (auto* t : { &a, &b }) { t->on ({ 48, 55, 60, 64 }); t->run (1.0); t->off ({ 48, 55, 60, 64 }); t->run (1.0); }
+            const double d = difference (a.L, b.L);
+            detail = text ("differs by %.0f dB", d);
+            return d < -100.0;
+        });
+
+    // Voice Mode を、鍵を押したまま変える（音色を選び替えたときも同じ）: いちばん新しい鍵の音が続き、離せば全部止まる
+    for (int from = 0; from < 3; ++from)
+        for (int to = 0; to < 3; ++to)
+            if (from != to)
+                add (text ("voice mode %d -> %d with keys down", from, to), [from, to] (std::string& detail)
+                {
+                    bool pass = true;
+                    for (bool lowFirst : { true, false })
+                    {
+                        Take t ({ { vm, (float) from } });
+                        t.on ({ 48, 55, 60 });
+                        t.run (0.2);
+                        t.e->p[vm] = (float) to;
+                        t.run (0.1);
+                        const int now = t.held();
+                        pass &= now == (to == 1 ? 8 : 1) && df8::EngineTestAccess::note (*t.e, 0) == 60;
+                        if (lowFirst) t.off ({ 48, 55, 60 });
+                        else t.off ({ 60, 55, 48 });
+                        t.run (0.1);
+                        pass &= t.held() == 0;
+                        detail = text ("%d voices, %d after the keys are up", now, t.held());
+                        if (! pass) break;
+                    }
+                    return pass;
+                });
+
+    // Poly は 8 つのボイスを順番に使う（いつも 1 番目が鳴ると、単音が片側に寄り、ボイスごとの個体差も聞こえない）
+    add ("poly: single notes take the voices in turn", [] (std::string& detail)
+    {
+        Take t ({ { ar, .005f } });
+        bool pass = true;
+        for (int k = 0; k < 20; ++k)
+        {
+            const int n = 60 + k % 5;
+            t.on ({ n });
+            const int used = df8::EngineTestAccess::playing (*t.e, n);
+            detail += text ("%d", used + 1);
+            pass &= used == k % 8;
+            t.run (0.02); t.off ({ n }); t.run (0.1);
+        }
+        return pass;
+    });
+    // 押さえている鍵のボイスは飛ばす。まだ鳴っている鍵を弾き直すと同じボイスで鳴り、順番は進まない
+    add ("poly: held voices are skipped, a key played again keeps its voice", [] (std::string& detail)
+    {
+        Take t ({ { ar, 2 } });
+        auto play = [&t, &detail] (int n) { t.on ({ n }); const int used = df8::EngineTestAccess::playing (*t.e, n) + 1; t.run (0.02); detail += text ("%d", used); return used; };
+        bool pass = play (48) == 1 && play (50) == 2;
+        t.off ({ 50 }); t.run (0.02);
+        pass &= play (50) == 2;             // 余韻が残っているうちに弾き直した
+        pass &= play (52) == 3;
+        t.off ({ 50, 52 }); t.run (6.0);    // 48 だけ残して、ほかは消えた
+        for (int k = 0; k < 9; ++k)
+        {
+            pass &= play (60 + k) == (k < 5 ? 4 + k : k - 3);   // 4 5 6 7 8、1 を飛ばして 2 3 4 5
+            t.off ({ 60 + k }); t.run (6.0);
+        }
+        return pass && t.held() == 1;
+    });
+    // 8 つとも鳴っているとき: 離した鍵の余韻を先に、なければいちばん古い音を止めて使う
+    add ("poly: a ninth note takes a released voice, else the oldest", [] (std::string& detail)
+    {
+        Take t ({ { ar, 5 } });
+        t.on ({ 40, 41, 42, 43, 44, 45, 46, 47 }); t.run (0.05);
+        t.off ({ 45 }); t.run (0.05);
+        t.on ({ 60 }); t.run (0.05);
+        const int released = df8::EngineTestAccess::playing (*t.e, 60);
+        t.on ({ 62 }); t.run (0.05);
+        const int oldest = df8::EngineTestAccess::playing (*t.e, 62);
+        detail = text ("voices %d and %d", released + 1, oldest + 1);
+        return released == 5 && oldest == 0 && t.held() == 8;
+    });
+    // 左右の置き場所: 続けて弾いた音は左右を行き来し、8 音で釣り合う。4 つの音の和音は、どの順番から始まっても真ん中のまわりに広がる
+    add ("poly: notes change sides, and balance", [] (std::string& detail)
+    {
+        const Settings s { { spr, 1 }, { vin, 0 }, { ar, .005f }, { o2l, 0 }, { fenv, 0 }, { as, 1 } };
+        Take t (s);
+        bool pass = true;
+        double side = 0, sumL = 0, sumR = 0;
+        for (int k = 0; k < 8; ++k)
+        {
+            const size_t a = t.L.size();
+            t.on ({ 60 }); t.run (0.2); t.off ({ 60 }); t.run (0.1);
+            const double l = rms (t.L, a, t.L.size()), r = rms (t.R, a, t.R.size()), now = dB (l / r);
+            pass &= k == 0 || now * side < 0;
+            side = now; sumL += l * l; sumR += r * r;
+        }
+        double worst = 0, narrow = 99, wide = -99;
+        for (int first = 0; first < 8; ++first)
+        {
+            Take c ({ { spr, .6f }, { vin, 0 }, { ar, .005f } });
+            for (int k = 0; k < first; ++k) { c.on ({ 60 }); c.run (0.02); c.off ({ 60 }); c.run (0.1); }
+            const size_t a = c.L.size();
+            c.on ({ 48, 55, 60, 64 }); c.run (0.6);
+            double l = 0, r = 0, mid = 0, d = 0;
+            for (size_t i = a; i < c.L.size(); ++i)
+            {
+                l += c.L[i] * c.L[i]; r += c.R[i] * c.R[i];
+                mid += (c.L[i] + c.R[i]) * (c.L[i] + c.R[i]); d += (c.L[i] - c.R[i]) * (c.L[i] - c.R[i]);
+            }
+            worst = std::max (worst, std::abs (10.0 * std::log10 (l / r)));
+            const double width = 10.0 * std::log10 (d / mid);
+            narrow = std::min (narrow, width); wide = std::max (wide, width);
+        }
+        const double all = 10.0 * std::log10 (sumL / sumR);
+        detail = text ("8 notes %+.2f dB; chords off by %.1f dB, ", all, worst) + text ("width %.1f to %.1f dB", narrow, wide);
+        return pass && std::abs (all) < 0.3 && worst < 1.5 && wide - narrow < 6.0;
+    });
+
+    for (bool byPanic : { false, true })
+        add (byPanic ? "pedal is up after panic" : "pedal is up after prepare", [byPanic] (std::string& detail)
+        {
+            Take t ({});
+            t.e->setSustain (true);
+            if (byPanic) t.e->panic(); else t.e->prepare (48000);
+            t.on ({ 60 }); t.run (0.1); t.off ({ 60 }); t.run (0.1);
+            detail = text ("%d voices held", t.held());
+            return t.held() == 0;
+        });
+
+    // Mono・Unison: ペダルで残した鍵へは戻らない（まだ押している鍵へは戻る）
+    for (int mode : { 1, 2 })
+        add (text ("mode %d: pedal up keeps the last pitch", mode), [mode] (std::string& detail)
+        {
+            Take t ({ { vm, (float) mode }, { ar, 2 } });
+            t.e->setSustain (true);
+            t.on ({ 72 }); t.run (0.1); t.off ({ 72 });
+            t.on ({ 60 }); t.run (0.1); t.off ({ 60 });
+            t.e->setSustain (false); t.run (0.05);
+            const int letGo = df8::EngineTestAccess::note (*t.e, 0);
+            Take u ({ { vm, (float) mode } });
+            u.e->setSustain (true);
+            u.on ({ 72 }); u.on ({ 60 }); u.run (0.1); u.off ({ 60 });
+            u.e->setSustain (false); u.run (0.05);
+            detail = text ("note %d, with C5 still down %d", letGo, df8::EngineTestAccess::note (*u.e, 0));
+            return letGo == 60 && t.held() == 0 && df8::EngineTestAccess::note (*u.e, 0) == 72 && u.held() == (mode == 1 ? 8 : 1);
+        });
+
+    // All Notes Off: ペダルで残した音も離す。ペダルを踏んだままなら、次の音は残る
+    add ("all notes off", [] (std::string& detail)
+    {
+        Take t ({});
+        t.on ({ 48, 55 }); t.e->setSustain (true); t.off ({ 55 }); t.run (0.1);
+        t.e->allNotesOff(); t.run (0.1);
+        const int after = t.held();
+        t.on ({ 60 }); t.run (0.05); t.off ({ 60 }); t.run (0.05);
+        detail = text ("%d held, then %d with the pedal", after, t.held());
+        return after == 0 && t.held() == 1;
+    });
+
+    // Panic: エフェクトの余韻まで止まり、そのあとは普通に鳴る
+    add ("panic stops the voices and the effect tails", [] (std::string& detail)
+    {
+        Take t ({ { dmx, 1 }, { dfb, .9f }, { rvm, 1 }, { rvd, 10 }, { rvt, 2 }, { ar, 5 } });
+        t.on ({ 48, 55, 60 }); t.run (1.0);
+        t.e->panic(); t.run (0.5);
+        const double quiet = dB (rms (t.L, t.at (1.1), t.at (1.5)));
+        t.on ({ 60 }); t.run (0.5);
+        const double again = dB (rms (t.L, t.at (1.6), t.at (2.0)));
+        detail = text ("%.0f dB, next note %.0f dB", quiet, again);
+        return quiet < -90.0 && again > -40.0;
+    });
+
+    // Sync を入れても Sub が鳴る（聞こえる高さ = Osc B の 1 オクターブ下）
+    add ("sub oscillator with sync", [] (std::string& detail)
+    {
+        double v[2];
+        for (int s = 0; s < 2; ++s)
+        {
+            Take t ({ { o1l, 0 }, { o2l, 0 }, { sub, 1 }, { pid::sync, (float) s }, { o2f, 0 }, { fc, 20000 }, { vin, 0 }, { fenv, 0 }, { as, 1 } });
+            t.on ({ 60 }); t.run (0.6);
+            v[s] = dB (partial (t.L, t.at (0.1), t.at (0.6), kC4 / 2, 48000));
+        }
+        detail = text ("off %.1f dB, on %.1f dB", v[0], v[1]);
+        return std::abs (v[1] - v[0]) < 1.0;
+    });
+
+    // Poly Mod の Osc B → PW A
+    add ("poly mod: osc B moves the pulse width", [] (std::string& detail)
+    {
+        const Settings base { { o1w, 1 }, { o2l, 0 }, { pmPW, 1 }, { vin, 0 }, { as, 1 } };
+        Take a (base), b (base);
+        b.e->p[pmO2] = .5f;
+        for (auto* t : { &a, &b }) { t->on ({ 60 }); t->run (0.5); }
+        const double d = difference (a.L, b.L, 4800);
+        detail = text ("differs by %.1f dB", d);
+        return d > -20.0;
+    });
+
+    // ハードシンクの折り返し: 96 kHz（中の計算のレート）で折り返した高い倍音が、聞こえる所に落ちてこないか
+    for (int w = 0; w < 4; ++w)
+        add (text ("sync without aliasing, wave %d", w), [w] (std::string& detail)
+        {
+            Take t ({ { o1w, (float) w }, { o2l, 0 }, { o2f, 0 }, { pid::sync, 1 }, { pmF, 1 }, { pmFe, .304f }, { pid::fs, 1 }, { fc, 20000 }, { fr, 0 },
+                      { fenv, 0 }, { fvel, 0 }, { fdr, 0 }, { drv, 0 }, { vin, 0 }, { as, 1 }, { spr, 0 }, { vol, .5f } });
+            t.on ({ 72 }, 1.0f); t.run (0.7);
+            const size_t a = t.at (0.5), b = t.at (0.7);
+            double wrong = 0;
+            for (int k = 1; k < 200; ++k)
+                if (const double hz = 96000.0 - k * kC4 * 2; hz > 20.0 && hz < 16000.0)
+                    wrong += std::pow (partial (t.L, a, b, hz, 48000), 2.0) / 2;
+            const double d = 10.0 * std::log10 (std::max (wrong, 1.0e-14)) - dB (rms (t.L, a, b));
+            detail = text ("%.1f dB of the sound", d);
+            return d < -55.0;
+        });
+
+    // 同じ設定なら、何度 prepare しても同じ音（音色の個体差が毎回変わらない）
+    add ("the same sound after every prepare", [] (std::string& detail)
+    {
+        const Settings s { { vin, 1 }, { noise, .3f }, { lw, 4 }, { lf, .3f }, { lr, 9 }, { cho, 3 }, { rvm, .4f }, { dmx, .4f } };
+        Take a (s), b (s);
+        b.on ({ 40, 50 }); b.e->setSustain (true); b.run (0.3);
+        b.e->prepare (48000); b.L.clear(); b.R.clear();
+        for (auto* t : { &a, &b }) { t->on ({ 48, 60 }); t->run (0.6); }
+        const double d = difference (a.L, b.L);
+        detail = text ("differs by %.0f dB", d);
+        return d < -150.0;
+    });
+
+    // Unison Detune と Stereo Spread は、鳴っている音にも効く
+    add ("detune and spread act on a held note", [] (std::string& detail)
+    {
+        Take t ({ { vm, 1 }, { ud, 0 }, { spr, 0 }, { vin, 0 } });
+        t.on ({ 60 }); t.run (0.2);
+        t.e->p[ud] = 1; t.run (0.1);
+        const double cents = 1200.0 * std::log2 (df8::EngineTestAccess::pitch (*t.e, 7) / df8::EngineTestAccess::pitch (*t.e, 0));
+        Take u ({ { spr, 0 }, { vin, 0 } });
+        u.on ({ 60 }); u.run (0.2);
+        const double before = dB (rms (u.L, u.at (0.1), u.at (0.2)) / rms (u.R, u.at (0.1), u.at (0.2)));
+        u.e->p[spr] = 1; u.run (0.2);
+        const double after = dB (rms (u.L, u.at (0.3), u.at (0.4)) / rms (u.R, u.at (0.3), u.at (0.4)));
+        detail = text ("%.0f cents, balance %.1f -> %.1f dB", cents, before, after);
+        return std::abs (cents - 70.0) < 1.0 && std::abs (before) < 0.1 && std::abs (after) > 1.0;
+    });
+
+    // ディレイの Sync: 遅いテンポで長い拍がラインに収まらないときも、繰り返しは拍の上（30 BPM の 1/1 = 8 秒 → 半分の 4 秒）
+    add ("delay sync stays on the beat at 30 BPM", [] (std::string& detail)
+    {
+        Take t ({ { dsy, 14 }, { dmx, 1 }, { dfb, 0 }, { dmd, 2 }, { ad, .05f }, { as, 0 }, { ar, .02f }, { aa, .001f } });
+        t.e->setTempo (30);
+        t.e->prepare (48000);
+        t.on ({ 60 }, 1.0f); t.run (0.05); t.off ({ 60 }); t.run (4.5);
+        size_t i = t.at (0.5);
+        while (i < t.L.size() && std::abs (t.L[i]) < 0.01f) ++i;
+        detail = text ("first repeat after %.3f s", (double) i / 48000);
+        return std::abs ((double) i / 48000 - 4.0) < 0.01;
+    });
+    // DAW がありえないテンポを伝えてきても、時間が決まる（120 BPM として扱う）
+    add ("delay sync survives a nonsense tempo", [] (std::string& detail)
+    {
+        const float tiny = df8::Engine::delaySeconds (14, .3f, 1.0e-40f), zero = df8::Engine::delaySeconds (14, .3f, 0.0f);
+        detail = text ("%.2f s, %.2f s", tiny, zero);
+        return tiny == 2.0f && zero == 2.0f;
+    });
+    // 始めの 1 音から、設定したとおりの時間で繰り返す
+    add ("delay time is right from the first note", [] (std::string& detail)
+    {
+        Take t ({ { pid::dt, .1f }, { dmx, 1 }, { dfb, 0 }, { dmd, 2 }, { ad, .02f }, { as, 0 }, { ar, .01f }, { aa, .001f } });
+        t.on ({ 60 }, 1.0f); t.run (0.03); t.off ({ 60 }); t.run (0.6);
+        size_t i = t.at (0.06);
+        while (i < t.L.size() && std::abs (t.L[i]) < 0.01f) ++i;
+        detail = text ("first repeat after %.3f s", (double) i / 48000);
+        return std::abs ((double) i / 48000 - 0.1) < 0.005;
+    });
+
+    // どのサンプルレートでも同じ音（48 kHz に対する、倍音の帯域ごとの大きさ）
+    struct RateCase { const char* name; Settings s; int note; };
+    static const Settings open { { fc, 18000 }, { fr, 0 }, { fenv, 0 }, { vin, 0 }, { as, 1 }, { drv, 0 } };
+    auto with = [] (Settings a, const Settings& b) { a.insert (a.end(), b.begin(), b.end()); return a; };
+    const Settings blip { { as, 0 }, { ad, .05f } };
+    for (const auto& c : { RateCase { "bass sine C1", with (open, { { o1l, 0 }, { o2l, 0 }, { o3l, 1 }, { o3w, 3 }, { o3o, 2 }, { o3f, 0 } }), 24 },
+                           RateCase { "chorus", with (open, { { cho, 3 }, { chM, 1 } }), 60 },
+                           RateCase { "ensemble", with (open, { { cho, 4 }, { chM, 1 } }), 60 },
+                           RateCase { "spring", with (with (open, blip), { { rvm, 1 }, { rvt, 0 } }), 60 },
+                           RateCase { "plate", with (with (open, blip), { { rvm, 1 }, { rvt, 1 } }), 60 },
+                           RateCase { "hall", with (with (open, blip), { { rvm, 1 }, { rvt, 2 } }), 60 },
+                           RateCase { "SEM resonance", { { ft, 2 }, { fr, .9f }, { fc, 1046.5f }, { fkey, 0 }, { fenv, 0 }, { vin, 0 }, { as, 1 }, { o2l, 0 } }, 48 } })
+        for (double rate : { 96000.0, 192000.0 })
+            add (text ("%s at %.0f kHz", c.name, rate / 1000), [c, rate] (std::string& detail)
+            {
+                double band[2][3] {};
+                for (int k = 0; k < 2; ++k)
+                {
+                    Take t (c.s, k == 0 ? 48000.0 : rate);
+                    t.on ({ c.note }, 1.0f); t.run (1.0);
+                    const double f0 = kC4 * std::exp2 ((c.note - 60) / 12.0);
+                    for (int h = 1; h * f0 < 14000 && h <= 54; ++h)
+                    {
+                        const double m = partial (t.L, t.at (0.25), t.at (1.0), h * f0, t.sr);
+                        band[k][h * f0 < 1000 ? 0 : h * f0 < 5000 ? 1 : 2] += m * m;
+                    }
+                }
+                double worst = 0;
+                for (int b = 0; b < 3; ++b)
+                    if (band[0][b] > 1.0e-9)
+                    {
+                        const double d = 10.0 * std::log10 (band[1][b] / band[0][b]);
+                        if (std::abs (d) > std::abs (worst)) worst = d;
+                    }
+                detail = text ("%+.1f dB in the worst band", worst);
+                return std::abs (worst) < 1.0;
+            });
+    for (double rate : { 96000.0, 192000.0 })
+        add (text ("noise at %.0f kHz", rate / 1000), [rate] (std::string& detail)
+        {
+            double v[2];
+            for (int k = 0; k < 2; ++k)
+            {
+                Take t ({ { o1l, 0 }, { o2l, 0 }, { noise, 1 }, { fc, 3000 }, { fr, 0 }, { fenv, 0 }, { vin, 0 }, { as, 1 } }, k == 0 ? 48000.0 : rate);
+                t.on ({ 60 }, 1.0f); t.run (2.0);
+                v[k] = dB (rms (t.L, t.at (0.1), t.at (2.0)));
+            }
+            detail = text ("%+.1f dB", v[1] - v[0]);
+            return std::abs (v[1] - v[0]) < 0.7;
+        });
+
+    // 鳴らしながらの操作で、プチッと鳴らないか（変えたあとのいちばん鋭い角を、前後の落ち着いた音と比べる）
+    struct Act { const char* name; Settings s; std::function<void (Take&)> start, act; };
+    static const auto chord = [] (Take& t) { t.on ({ 48, 55, 60, 64 }); };
+    static const Settings sine { { fc, 20000 }, { o1l, 0 }, { o2l, 0 }, { o3w, 3 }, { o3o, 2 }, { o3f, 0 }, { o3l, 1 } };
+    for (const auto& c : { Act { "Mono, loud then soft, legato", { { vm, 2 }, { avel, 1 } }, [] (Take& t) { t.on ({ 48 }, 1.0f); }, [] (Take& t) { t.on ({ 50 }, .3f); } },
+                           Act { "the same key again, louder", { { avel, 1 } }, [] (Take& t) { t.on ({ 48 }, .4f); }, [] (Take& t) { t.on ({ 48 }, 1.0f); } },
+                           Act { "voice mode Unison -> Poly", { { vm, 1 } }, chord, [] (Take& t) { t.e->p[vm] = 0; } },
+                           Act { "high-pass off and on again", with (sine, { { hpf, 300 } }), chord, [] (Take& t) { t.e->p[hpf] = 20; t.run (0.2); t.e->p[hpf] = 300; } },
+                           Act { "reverb pre-delay 0 -> 60 ms", { { rvm, .8f }, { rvp, 0 } }, chord, [] (Take& t) { t.e->p[rvp] = .06f; } },
+                           Act { "mod wheel, filter", { { lwh, 1 }, { lf, .3f } }, chord, [] (Take& t) { t.e->setModWheel (1); } },
+                           Act { "mod wheel, tremolo", { { lwh, 1 }, { la, 1 } }, chord, [] (Take& t) { t.e->setModWheel (1); } },
+                           Act { "stereo spread 0 -> 100%", { { spr, 0 } }, chord, [] (Take& t) { t.e->p[spr] = 1; } },
+                           Act { "panic", { { dmx, .5f }, { rvm, .5f } }, chord, [] (Take& t) { t.e->panic(); } } })
+        add (std::string ("no click: ") + c.name, [c] (std::string& detail)
+        {
+            double worst = -99;
+            for (int k = 0; k < 4; ++k)  // 波のいろいろな位置で
+            {
+                Settings s { { fc, 250 }, { fr, 0 }, { fenv, 0 }, { aa, .05f }, { as, 1 }, { vin, 0 } };
+                s.insert (s.end(), c.s.begin(), c.s.end());
+                Take t (s);
+                c.start (t);
+                t.run (1.0 + k * 0.00127);
+                const size_t from = t.L.size();
+                c.act (t);
+                t.run (1.5);
+                double steady = 0, hit = 0;
+                for (auto* x : { &t.L, &t.R })
+                {
+                    steady = std::max ({ steady, corner (*x, from - 24000, from), corner (*x, from + 48000, from + 72000) });
+                    hit = std::max (hit, corner (*x, from, from + 24000));
+                }
+                worst = std::max (worst, dB (hit / std::max (steady, 1.0e-9)));
+            }
+            detail = text ("%+.1f dB", worst);
+            return worst < 6.0;
+        });
+
+    // 四角い波のトレモロ: 切り替わる所が段差にならないか（トレモロなしの同じ音と比べる）
+    add ("no click: square tremolo", [] (std::string& detail)
+    {
+        double v[2];
+        for (int k = 0; k < 2; ++k)
+        {
+            Take t ({ { fc, 250 }, { fr, 0 }, { fenv, 0 }, { aa, .05f }, { as, 1 }, { vin, 0 }, { lw, 3 }, { lr, 2 }, { la, (float) k } });
+            chord (t);
+            t.run (3.0);
+            v[k] = corner (t.L, t.at (1.0), t.at (3.0));
+        }
+        detail = text ("%+.1f dB", dB (v[1] / v[0]));
+        return v[1] / v[0] < 2.0;
+    });
+
+    return runChecks ("use", checks);
 }
 
 int main()
@@ -310,5 +833,6 @@ int main()
     std::printf ("8 voices, 2x oversampled: %.1fx realtime on one core\n", renderedSec / totalSec);
     ok &= arpTests();
     ok &= smoothTests();
+    ok &= situationTests();
     return ok ? 0 : 1;
 }

@@ -596,7 +596,7 @@ private:
             const int cents = (int) std::round ((midi - note) * 100.0);
             juce::String s;
             s << juce::String (f, f < 1000.0f ? 1 : 0) << " Hz   "
-              << juce::MidiMessage::getMidiNoteName (juce::jlimit (0, 127, note), true, true, 3)
+              << juce::MidiMessage::getMidiNoteName (juce::jlimit (0, 127, note), true, true, 4)  // 画面下の鍵盤と同じ（ノート 60 = C4）
               << (cents >= 0 ? " +" : " ") << cents << "c   "
               << juce::String (peakDb, 1) << " dB";
             g.setColour (textDim);

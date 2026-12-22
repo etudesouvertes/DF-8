@@ -10,7 +10,7 @@
   ],
   "comment": "OSCar style organ: additive-sounding footages, square 8', triangle 4' and sine 16', a touch of drive and a spring.",
   "created": "2026-12-21T14:37:37.387+09:00",
-  "modified": "2026-12-21T14:37:37.387+09:00",
+  "modified": "2026-12-23T01:36:35.188+09:00",
   "params": {
     "o1w": "Pulse",
     "o1o": "8'",
@@ -38,7 +38,7 @@
     "fenv": 0.0,
     "fkey": 0.5,
     "fvel": 0.0,
-    "fmo": 0.3,
+    "fmo": 0.0,
     "hpf": 20.0,
     "fa": 0.003,
     "fd": 0.1,

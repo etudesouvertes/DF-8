@@ -10,9 +10,9 @@
     "Slow Attack",
     "Long Tail"
   ],
-  "comment": "Oberheim style pad: a slow LFO morphs the SEM filter from low-pass through notch, chorus on, very wide. Hall reverb.",
+  "comment": "Oberheim style pad: a slow LFO sweeps the SEM filter, set between low-pass and notch, chorus on, very wide. Hall reverb.",
   "created": "2026-12-20T23:51:04.830+09:00",
-  "modified": "2026-12-21T12:05:47.753+09:00",
+  "modified": "2026-12-23T01:37:50.340+09:00",
   "params": {
     "o1w": "Saw+Pulse",
     "o1o": "8'",

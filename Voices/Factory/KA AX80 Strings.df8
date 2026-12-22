@@ -8,9 +8,9 @@
     "Warm",
     "Slow Attack"
   ],
-  "comment": "Akai AX80 style strings: saws on CEM-style VCOs, a soft high-pass, chorus I+II and a hall.",
+  "comment": "Akai AX80 style strings: two saws a little apart, a soft high-pass, chorus I+II and a hall.",
   "created": "2026-12-21T14:37:37.387+09:00",
-  "modified": "2026-12-21T14:37:37.387+09:00",
+  "modified": "2026-12-23T01:37:50.340+09:00",
   "params": {
     "o1w": "Saw",
     "o1o": "8'",

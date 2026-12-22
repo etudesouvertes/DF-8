@@ -11,7 +11,7 @@
   ],
   "comment": "Crumar Trilogy style layer: string-machine saws with a synth pulse an octave down, the ensemble chorus and a hall.",
   "created": "2026-12-21T14:37:37.387+09:00",
-  "modified": "2026-12-21T14:37:37.387+09:00",
+  "modified": "2026-12-23T01:37:26.177+09:00",
   "params": {
     "o1w": "Saw",
     "o1o": "8'",
@@ -77,6 +77,6 @@
     "rvt": "Hall",
     "rvd": 3.0,
     "rvm": 0.22,
-    "vol": 0.655
+    "vol": 0.778
   }
 }

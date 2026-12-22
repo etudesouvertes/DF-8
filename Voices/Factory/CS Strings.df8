@@ -9,9 +9,9 @@
     "Slow Attack",
     "Long Tail"
   ],
-  "comment": "Yamaha CS style strings: saw and a modulated pulse, an open 12 dB filter, chorus I+II, wide. High-pass as on the CS-80, string ensemble, hall reverb.",
+  "comment": "Yamaha CS style strings: saw and a modulated pulse, an open 12 dB filter, spread wide. High-pass as on the CS-80, string ensemble, hall reverb.",
   "created": "2026-12-21T08:02:53.342+09:00",
-  "modified": "2026-12-21T12:05:47.753+09:00",
+  "modified": "2026-12-23T01:37:50.340+09:00",
   "params": {
     "o1w": "Saw",
     "o1o": "8'",

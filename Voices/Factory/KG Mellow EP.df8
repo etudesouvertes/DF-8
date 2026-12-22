@@ -8,9 +8,9 @@
     "Soft",
     "Warm"
   ],
-  "comment": "Korg style electric piano: a soft pulse and the sub, a short filter blip, ensemble II. Tremolo, plate reverb.",
+  "comment": "Korg style electric piano: a soft pulse and the sub, a short filter blip, chorus II. Tremolo, plate reverb.",
   "created": "2026-12-21T08:13:30.039+09:00",
-  "modified": "2026-12-21T12:05:47.753+09:00",
+  "modified": "2026-12-23T01:37:50.340+09:00",
   "params": {
     "o1w": "Pulse",
     "o1o": "8'",

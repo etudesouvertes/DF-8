@@ -6,11 +6,12 @@
   "category": "Bell",
   "tags": [
     "Metallic",
-    "Hard"
+    "Hard",
+    "Long Tail"
   ],
   "comment": "OSCar style bell: oscillator B cross-modulates A for a clangy spectrum, a long decay and a hall.",
   "created": "2026-12-21T14:37:37.387+09:00",
-  "modified": "2026-12-21T14:37:37.387+09:00",
+  "modified": "2026-12-23T01:37:50.340+09:00",
   "params": {
     "o1w": "Tri",
     "o1o": "8'",
@@ -38,7 +39,7 @@
     "fenv": 0.3,
     "fkey": 0.5,
     "fvel": 0.45,
-    "fmo": 0.3,
+    "fmo": 0.0,
     "hpf": 20.0,
     "fa": 0.001,
     "fd": 1.8,

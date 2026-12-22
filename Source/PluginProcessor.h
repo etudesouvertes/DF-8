@@ -29,7 +29,9 @@ public:
     void releaseResources() override {}
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    void processBlockBypassed (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     using AudioProcessor::processBlock;
+    using AudioProcessor::processBlockBypassed;
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
@@ -38,7 +40,7 @@ public:
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 3.0; }
+    double getTailLengthSeconds() const override;  // 今の音色の余韻の長さ（Release・ディレイ・リバーブから）
 
     // DAW のプログラム一覧: 0 = Init、1〜 = 同梱の音色（埋め込んだもの。カテゴリー順・名前順）。AD-6 と同じ。
     //   今と同じ番号を選んだときは何もしない（プロジェクトを開いたときに調整した音を上書きしない）
@@ -85,16 +87,16 @@ public:
     // 画面下の鍵盤（Mini Keyboard）を出すか。隠しても PC キーボードでは弾ける。プロジェクトに保存する
     std::atomic<bool> miniKeyboardShown { true };
     bool defaultMiniKeyboardShown() const { return wrapperType != wrapperType_VST3; }  // DAW では最初は隠す（BZ-16 と同じ）
-    std::atomic<bool> miniScopeShown { true };
+    std::atomic<bool> miniScopeShown { true };  // 画面下の波形とスペクトル（Mini Scope）を出すか。プロジェクトに保存する
     std::atomic<bool> fxShown { false };     // FX のページを開いているか（同じく）
     std::atomic<bool> arpShown { false };    // Arp のページを開いているか（画面を作り直しても戻す。保存はしない）
     std::atomic<bool> scopeShown { false };  // Scope のページを開いているか（画面を作り直しても戻す。保存はしない）
-    std::atomic<bool> scope3D { false };     // Scope のページを 3D で見るか。プロジェクトに保存する  // 画面下の波形とスペクトル（Mini Scope）を出すか。プロジェクトに保存する
+    std::atomic<bool> scope3D { false };     // Scope のページを 3D で見るか。プロジェクトに保存する
 
     // アルペジエーター（画面の表示用）
     std::atomic<int> arpStepShown { -1 };     // 今鳴らしている拍（0〜31）。止まっていれば -1
     std::atomic<float> arpHostBpm { 0.0f };   // DAW のテンポ（分からなければ 0。そのときは Arp Tempo を使う）
-    std::atomic<bool> arpPanic { false };     // Panic: Latch で残した和音も止める
+    std::atomic<bool> panicWanted { false };  // Panic: 音・余韻・Latch で残した和音を全部止める（次の processBlock で）
     void resetArpSteps();                     // 拍の値を全部初期値に（元に戻すは 1 回分）
 
     static constexpr const char* kStartupVoice = "DF SEM Brass.df8";  // 起動したときの音色（同梱の音色のファイル名）
@@ -104,7 +106,9 @@ private:
     std::array<std::atomic<float>*, pid::NUM> raw {};
     juce::AudioBuffer<float> temp;
 
+    void process (juce::AudioBuffer<float>&, juce::MidiBuffer&, bool bypassed);
     void handleMidi (const juce::MidiMessage& m, bool arpOn);
+    float outGain = 1.0f, outGainStep = 0.002f;  // バイパスの切り替わりをつなぐ（0 = 止まっている）
 
     df8::Arpeggiator arp;
     df8::Arpeggiator::Settings arpSettings;

@@ -6,12 +6,11 @@
   "category": "E.Piano",
   "tags": [
     "Soft",
-    "Metallic",
-    "Long Tail"
+    "Metallic"
   ],
   "comment": "Yamaha style tine piano: a sine body from Osc C, Osc B two octaves up drives Poly Mod for the FM-like bell. Tremolo, plate reverb.",
   "created": "2026-12-21T08:02:53.342+09:00",
-  "modified": "2026-12-21T12:05:47.753+09:00",
+  "modified": "2026-12-23T01:37:50.340+09:00",
   "params": {
     "o1w": "Tri",
     "o1o": "8'",

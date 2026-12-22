@@ -6,11 +6,12 @@
   "category": "Bass",
   "tags": [
     "Warm",
-    "Punchy"
+    "Punchy",
+    "Mono"
   ],
   "comment": "Rhodes Chroma style bass: a saw and a square at 16', velocity opens the filter like a harder pluck, dry.",
   "created": "2026-12-21T14:37:37.387+09:00",
-  "modified": "2026-12-21T14:37:37.387+09:00",
+  "modified": "2026-12-23T01:37:50.340+09:00",
   "params": {
     "o1w": "Saw",
     "o1o": "16'",

@@ -9,9 +9,9 @@
     "Hard",
     "Mono"
   ],
-  "comment": "Rhodes Chroma style sync lead: oscillator A synced to B, velocity sets how far the pitch sweep goes, glide and echo.",
+  "comment": "Rhodes Chroma style sync lead: oscillator A synced to B, the filter envelope sweeps its pitch, velocity opens the filter, glide and echo.",
   "created": "2026-12-21T14:37:37.387+09:00",
-  "modified": "2026-12-21T14:37:37.387+09:00",
+  "modified": "2026-12-23T01:37:50.340+09:00",
   "params": {
     "o1w": "Saw",
     "o1o": "8'",

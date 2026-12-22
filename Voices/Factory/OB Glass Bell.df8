@@ -9,9 +9,9 @@
     "Long Tail",
     "Bright"
   ],
-  "comment": "Oberheim style bell: Osc A synced to B a tritone up, the SEM high-pass thins it into glass. Hall reverb.",
+  "comment": "Oberheim style bell: Osc A synced to B an octave up, the SEM high-pass thins it into glass. Hall reverb.",
   "created": "2026-12-20T23:51:04.830+09:00",
-  "modified": "2026-12-21T12:05:47.753+09:00",
+  "modified": "2026-12-23T01:37:26.177+09:00",
   "params": {
     "o1w": "Tri",
     "o1o": "8'",
@@ -20,7 +20,7 @@
     "sub": 0.0,
     "o2w": "Tri",
     "o2o": "4'",
-    "o2s": 6,
+    "o2s": 0,
     "o2f": 0.0,
     "o2pw": 0.5,
     "o2l": 0.3,
@@ -77,6 +77,6 @@
     "rvt": "Hall",
     "rvd": 3.5,
     "rvm": 0.25,
-    "vol": 0.7
+    "vol": 0.785
   }
 }

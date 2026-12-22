@@ -10,7 +10,7 @@
   ],
   "comment": "OSCar style wood block: a resonant 12 dB filter over a high-pass, pinged by a very short envelope, with a click of noise.",
   "created": "2026-12-21T14:37:37.387+09:00",
-  "modified": "2026-12-21T14:37:37.387+09:00",
+  "modified": "2026-12-23T01:36:35.188+09:00",
   "params": {
     "o1w": "Tri",
     "o1o": "8'",
@@ -38,7 +38,7 @@
     "fenv": 0.4,
     "fkey": 1.0,
     "fvel": 0.5,
-    "fmo": 0.3,
+    "fmo": 0.0,
     "hpf": 250.0,
     "fa": 0.001,
     "fd": 0.06,

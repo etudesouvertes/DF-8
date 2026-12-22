@@ -11,7 +11,7 @@
   ],
   "comment": "Prophet-5 style clavinet: narrow pulses, a fast filter decay and resonance, full key tracking. A little plate reverb.",
   "created": "2026-12-20T23:19:20.476+09:00",
-  "modified": "2026-12-21T12:05:47.753+09:00",
+  "modified": "2026-12-23T01:37:26.177+09:00",
   "params": {
     "o1w": "Pulse",
     "o1o": "8'",
@@ -77,6 +77,6 @@
     "rvt": "Plate",
     "rvd": 1.0,
     "rvm": 0.08,
-    "vol": 0.7
+    "vol": 0.832
   }
 }

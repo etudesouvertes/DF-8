@@ -7,11 +7,12 @@
   "tags": [
     "Dark",
     "Evolving",
-    "Slow Attack"
+    "Slow Attack",
+    "Long Tail"
   ],
   "comment": "OSCar style pad: saws through both filters, the LFO moves the cutoff slowly, a long hall.",
   "created": "2026-12-21T14:37:37.387+09:00",
-  "modified": "2026-12-21T14:37:37.387+09:00",
+  "modified": "2026-12-23T01:37:50.340+09:00",
   "params": {
     "o1w": "Saw",
     "o1o": "8'",

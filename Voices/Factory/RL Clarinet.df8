@@ -8,9 +8,9 @@
     "Soft",
     "Warm"
   ],
-  "comment": "Roland style clarinet: a square wave and the sub an octave down, a closed filter, vibrato on the wheel. Vibrato fades in, plate reverb.",
+  "comment": "Roland style clarinet: a square wave and the sub an octave down, a closed filter. Vibrato fades in, plate reverb.",
   "created": "2026-12-21T01:21:08.686+09:00",
-  "modified": "2026-12-21T12:05:47.753+09:00",
+  "modified": "2026-12-23T01:37:50.340+09:00",
   "params": {
     "o1w": "Pulse",
     "o1o": "8'",

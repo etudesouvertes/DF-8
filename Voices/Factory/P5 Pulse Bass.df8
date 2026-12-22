@@ -9,9 +9,9 @@
     "Fat",
     "Dark"
   ],
-  "comment": "Prophet-5 style bass: saw and pulse an octave apart, a snappy filter, velocity on brightness.",
+  "comment": "Prophet-5 style bass: a saw and a pulse at 16', a snappy filter, velocity on brightness.",
   "created": "2026-12-20T23:19:20.476+09:00",
-  "modified": "2026-12-20T23:19:20.476+09:00",
+  "modified": "2026-12-23T01:37:50.340+09:00",
   "params": {
     "o1w": "Saw",
     "o1o": "16'",

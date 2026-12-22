@@ -8,9 +8,9 @@
     "Bright",
     "Thin"
   ],
-  "comment": "Six-Trak style organ: a square at 8' and a pulse at 4' with the filter wide open, a slow vibrato on the wheel and a plate.",
+  "comment": "Six-Trak style organ: a square at 8', a pulse at 4' and a triangle at 16' with the filter wide open, vibrato on the wheel and a plate.",
   "created": "2026-12-21T13:56:58.607+09:00",
-  "modified": "2026-12-21T13:56:58.607+09:00",
+  "modified": "2026-12-23T01:37:50.340+09:00",
   "params": {
     "o1w": "Pulse",
     "o1o": "8'",

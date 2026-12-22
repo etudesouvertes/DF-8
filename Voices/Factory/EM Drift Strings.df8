@@ -9,9 +9,9 @@
     "Slow Attack",
     "Evolving"
   ],
-  "comment": "EMS style strings: two saws and a sine drifting against each other, a slow attack and a spring-like echo. Real spring reverb.",
+  "comment": "EMS style strings: two saws and a sine drifting against each other, a slow attack. Spring reverb.",
   "created": "2026-12-21T09:20:11.720+09:00",
-  "modified": "2026-12-21T12:05:47.753+09:00",
+  "modified": "2026-12-23T01:37:50.340+09:00",
   "params": {
     "o1w": "Saw",
     "o1o": "8'",

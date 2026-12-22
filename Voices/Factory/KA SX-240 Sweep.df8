@@ -6,11 +6,12 @@
   "category": "FX",
   "tags": [
     "Evolving",
-    "Bright"
+    "Bright",
+    "Long Tail"
   ],
   "comment": "Kawai SX-240 style sweep: a resonant filter swept by a slow sine LFO, chorus I, long echoes and a hall.",
   "created": "2026-12-21T14:37:37.387+09:00",
-  "modified": "2026-12-21T14:37:37.387+09:00",
+  "modified": "2026-12-23T01:37:50.340+09:00",
   "params": {
     "o1w": "Saw",
     "o1o": "8'",

@@ -252,7 +252,7 @@ DF8Editor::DF8Editor (DF8Processor& p)
     fxButton.setClickingTogglesState (true);
     fxButton.setColour (juce::TextButton::buttonOnColourId, col::ink);
     fxButton.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
-    fxButton.setTooltip ("Edit the effects: signal flow, delay, reverb, drive and chorus");
+    fxButton.setTooltip ("Edit the effects: signal flow, drive, EQ, phaser, chorus, delay and reverb");
     fxButton.onClick = [this] { setFxShown (fxButton.getToggleState()); };
     openButton.setTooltip ("Open a voice file (.df8)");
     openButton.onClick = [this] { openVoiceFile(); };
@@ -271,8 +271,9 @@ DF8Editor::DF8Editor (DF8Processor& p)
     panicButton.onClick = [this]
     {
         proc.keyboardState.allNotesOff (0);
-        proc.arpPanic = true;  // Latch で残したアルペジオも止める
+        proc.panicWanted = true;  // 余韻と、Latch で残したアルペジオも止める
     };
+    panicButton.setTooltip ("Stop every note and effect tail at once");
     panicButton.setColour (juce::TextButton::buttonColourId, col::red);
     panicButton.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
     miniKeyboardButton.setColour (juce::TextButton::buttonOnColourId, col::ink);
@@ -358,7 +359,14 @@ DF8Editor::DF8Editor (DF8Processor& p)
         library.hideConfirm();
         library.selectCurrent();
     };
-    library.onConfirmSave = [this] { saveThen ([this] { loadLibraryVoice (pendingLoad); }, library.onConfirmCancel); };
+    library.onConfirmSave = [this]
+    {
+        saveThen ([this]
+        {
+            loadLibraryVoice (pendingLoad);
+            library.rescan();  // 保存した音色を一覧へ反映
+        }, library.onConfirmCancel);
+    };
     library.onStatus = [this] (const juce::String& s) { setStatus (s); };
     auto& organizer = library.getOrganizer();
     organizer.getCurrentFile = [this] { return proc.getVoiceFile(); };
@@ -781,9 +789,14 @@ void DF8Editor::loadLibraryVoice (const juce::File& file)
 {
     library.hideConfirm();
     juce::String message;
-    proc.loadVoice (file, message);
+    const bool ok = proc.loadVoice (file, message);
     setStatus (message);
-    library.rescan();  // 保存した場合に一覧へ反映。選択は今の音色に合わせる
+    // 選択を今の音色に合わせる。一覧を読み直すのは、開けなかったとき（ファイルが動いた・消えた）だけ
+    // （全部のファイルを読むので、選ぶたびに読み直すと、音色が多いときに引っかかる）
+    if (ok)
+        library.selectCurrent();
+    else
+        library.rescan();
 }
 
 void DF8Editor::undoOrRedo (bool redo)
@@ -974,7 +987,7 @@ void DF8Editor::layoutContent()
     saveDialog.setBounds (content.getLocalBounds());
     confirmDialog.setBounds (content.getLocalBounds());
 
-    // rows of sections（いつもの 4 段）と、FX のページの 2 段（つながりの図の下）
+    // rows of sections（いつもの 4 段）と、FX のページの 3 段（つながりの図の下）
     const int avail = W - 2 * M;
     int y = M + HEAD + GAP;
     layoutRows ({ { 0, 1, 2 }, { 3, 4, 5 }, { 6, 7 }, { 8, 9, 10 } }, y);

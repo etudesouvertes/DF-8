@@ -269,6 +269,24 @@ void DF8Processor::prepareToPlay (double sampleRate, int samplesPerBlock)
     scopeTap.sampleRate.store (sampleRate);
     temp.setSize (2, juce::jmax (1, samplesPerBlock));
     keyboardState.reset();
+    outGain = 1.0f;
+    outGainStep = (float) (1.0 / (0.010 * sampleRate));
+}
+
+double DF8Processor::getTailLengthSeconds() const
+{
+    using namespace pid;
+    auto v = [this] (int i) { return (double) raw[(size_t) i]->load(); };
+    double t = 2.6 * v (ar);  // 音が -80 dB まで消える（個体差の分も）
+    if (v (fxDly) > 0.5 && v (dmx) > 0.001)
+    {
+        const float host = arpHostBpm.load();
+        const double time = df8::Engine::delaySeconds ((int) v (dsy), (float) v (pid::dt), host > 0.0f ? host : (float) v (arpBpm));
+        t += time * (v (dfb) > 0.001 ? 1.0 + std::log (0.001) / std::log (v (dfb)) : 1.0);  // 繰り返しが -60 dB になるまで
+    }
+    if (v (fxRev) > 0.5 && v (rvm) > 0.0005)
+        t += v (rvd) + v (rvp) + 0.1;
+    return juce::jlimit (0.1, 60.0, t);
 }
 
 void DF8Processor::handleMidi (const juce::MidiMessage& m, bool arpOn)
@@ -292,10 +310,25 @@ void DF8Processor::handleMidi (const juce::MidiMessage& m, bool arpOn)
         if (! arpOn) engine.setSustain (m.isSustainPedalOn());
     }
     else if (m.isController() && m.getControllerNumber() == 1) engine.setModWheel ((float) m.getControllerValue() / 127.0f);
-    else if (m.isAllNotesOff() || m.isAllSoundOff())
+    else if (m.isAllNotesOff())
+    {
+        // 全部の鍵を離したのと同じ（余韻は残る）。踏んでいるペダルはそのまま
+        const bool pedal = arp.isPedalDown();
+        arp.reset();
+        arp.setPedal (pedal);
+        engine.allNotesOff();
+    }
+    else if (m.isAllSoundOff())
     {
         arp.reset();
         engine.panic();
+    }
+    else if (m.isResetAllControllers())
+    {
+        engine.setModWheel (0.0f);
+        engine.setBend (0.0f);
+        arp.setPedal (false);
+        engine.setSustain (false);
     }
 }
 
@@ -324,6 +357,17 @@ void DF8Processor::readArpSettings()
 
 void DF8Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
+    process (buffer, midi, false);
+}
+
+// DAW のバイパス: 10 ms で消して、止める。MIDI は受け続ける（そのあいだに離した鍵やペダルを取りこぼすと、戻したときに鳴り続ける）
+void DF8Processor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    process (buffer, midi, true);
+}
+
+void DF8Processor::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, bool bypassed)
+{
     juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples();
     keyboardState.processNextMidiBuffer (midi, 0, n, true);
@@ -333,8 +377,21 @@ void DF8Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     float* L = temp.getWritePointer (0);
     float* R = temp.getWritePointer (1);
 
-    // アルペジエーター: テンポは DAW から（分からなければ Arp Tempo）。DAW が再生中なら拍の位置も合わせる
     const bool arpOn = raw[pid::arpOn]->load() > 0.5f;
+    if (bypassed && outGain <= 0.0f)
+    {
+        // バイパスで止まっている: 鍵・ペダル・ホイールだけ覚えておく
+        if (panicWanted.exchange (false)) { arp.reset(); engine.silence(); }
+        for (const auto meta : midi) handleMidi (meta.getMessage(), arpOn);
+        buffer.clear();
+        temp.clear();
+        scopeTap.push (L, R, n);
+        arpStepShown.store (-1, std::memory_order_relaxed);
+        for (auto& s : voiceStates) s.store (0, std::memory_order_relaxed);
+        return;
+    }
+
+    // アルペジエーター: テンポは DAW から（分からなければ Arp Tempo）。DAW が再生中なら拍の位置も合わせる
     readArpSettings();
     double hostPpq = std::numeric_limits<double>::quiet_NaN();
     float hostBpm = 0.0f;
@@ -365,10 +422,10 @@ void DF8Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     };
     auto atStart = [&] (int, bool on, int note, float vel) { play (0, on, note, vel); };
 
-    if (arpPanic.exchange (false))
+    if (panicWanted.exchange (false))
     {
-        arp.clearHeld();
-        arp.releaseAll (atStart);
+        arp.reset();
+        engine.panic();
     }
     if (arpOn != arpWasOn)
     {
@@ -412,6 +469,23 @@ void DF8Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     runArp (n);
     renderTo (n);
     arpStepShown.store (arpOn ? arp.getCurrentStep() : -1, std::memory_order_relaxed);
+
+    if (const float target = bypassed ? 0.0f : 1.0f; outGain != target)
+    {
+        for (int i = 0; i < n; ++i)
+        {
+            outGain = target > outGain ? juce::jmin (target, outGain + outGainStep) : juce::jmax (target, outGain - outGainStep);
+            const float g = outGain * outGain * (3.0f - 2.0f * outGain);
+            L[i] *= g;
+            R[i] *= g;
+        }
+        if (outGain <= 0.0f)
+        {
+            // 消えた: 音と余韻を空にして休む（戻したときに、古い余韻の続きが出ないように）
+            arp.releaseAll ([] (int, bool, int, float) {});
+            engine.silence();
+        }
+    }
 
     if (buffer.getNumChannels() >= 2)
     {

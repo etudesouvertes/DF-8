@@ -8,9 +8,9 @@
     "Metallic",
     "Punchy"
   ],
-  "comment": "Yamaha CS style steel drum: triangle with a sine an octave and a fifth up, a little Poly Mod, a quick decay. Plate reverb.",
+  "comment": "Yamaha CS style steel drum: a triangle with a sine an octave up, a little Poly Mod from Osc B a twelfth up, a quick decay. Plate reverb.",
   "created": "2026-12-21T08:02:53.342+09:00",
-  "modified": "2026-12-21T12:05:47.753+09:00",
+  "modified": "2026-12-23T01:37:50.340+09:00",
   "params": {
     "o1w": "Tri",
     "o1o": "8'",

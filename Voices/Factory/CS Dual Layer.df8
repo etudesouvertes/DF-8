@@ -9,9 +9,9 @@
     "Fat",
     "Evolving"
   ],
-  "comment": "Yamaha CS style two-layer patch: a saw at 8' and a pulse at 4' slightly apart, chorus I+II, slow tremolo. High-pass as on the CS-80, hall reverb.",
+  "comment": "Yamaha CS style two-layer patch: a saw at 8' and a pulse at 4' slightly apart, a gentle LFO on the filter and the pulse width, chorus I+II. High-pass as on the CS-80, hall reverb.",
   "created": "2026-12-21T08:02:53.342+09:00",
-  "modified": "2026-12-21T12:05:47.753+09:00",
+  "modified": "2026-12-23T01:37:50.340+09:00",
   "params": {
     "o1w": "Saw",
     "o1o": "8'",

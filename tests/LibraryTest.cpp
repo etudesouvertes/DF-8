@@ -172,6 +172,35 @@ void fileFormatTest (const juce::File& root)
     check ("Arp factory voices: 14, each named DF Arp and tagged Arp", arpVoices == 14 && arpMismatch == 0,
            juce::String (arpVoices) + " on, " + juce::String (arpMismatch) + " mismatched");
 
+    // 同梱の音色を足すときに間違えやすいところ
+    juce::StringArray tagWrong, pitchWrong, jumps, notLf;
+    for (const auto& item : FactoryVoices::embedded())
+    {
+        const auto text = juce::String::fromUTF8 (item.data, item.size);
+        const auto v = juce::JSON::parse (text);
+        const auto q = v["params"];
+        const auto* tags = v["tags"].getArray();
+        auto tagged = [tags] (const char* t) { return tags != nullptr && tags->contains (t); };
+        // 単音で鳴る音色（Mono と Unison）には Mono、Unison には Unison のタグ
+        const auto mode = q["vm"].toString();
+        if (tagged ("Mono") != (mode != "Poly") || tagged ("Unison") != (mode == "Unison"))
+            tagWrong.add (item.fileName);
+        // Sync では B の高さが聞こえるので、B は鍵の高さかオクターブ違いに（AR Trill は LFO が半音ずつ上下に動かして、鍵の高さと全音上を行き来する）
+        const int semi = (int) q["o2s"];
+        if (q["sync"].toString() == "On" && (item.fileName == "AR Trill.df8" ? semi != 1 : semi % 12 != 0))
+            pitchWrong.add (item.fileName);
+        // Poly は 1 音ごとに左右の場所が変わるので、打楽器は Spread を 30% までに（1 打ごとの動きが 1.2 dB まで）
+        if (v["category"].toString() == "Percussion" && mode == "Poly" && (double) q["spr"] > 0.3)
+            jumps.add (item.fileName);
+        // 改行の種類が変わると中身の指紋も変わり、Documents の音色を書き直してしまう（.gitattributes で LF にそろえる）
+        if (text.containsChar ('\r'))
+            notLf.add (item.fileName);
+    }
+    check ("Factory voices: the Mono and Unison tags follow the voice mode", tagWrong.isEmpty(), tagWrong.joinIntoString (", "));
+    check ("Factory voices with Sync sound at the key's pitch or octaves of it", pitchWrong.isEmpty(), pitchWrong.joinIntoString (", "));
+    check ("Factory drum voices stay in place (Spread 30% at most)", jumps.isEmpty(), jumps.joinIntoString (", "));
+    check ("Factory voices use LF line endings", notLf.isEmpty(), juce::String (notLf.size()) + " with CR");
+
     // 保存して読み直すと同じ値
     p.randomise();
     VoiceFile::Info info;
@@ -945,8 +974,201 @@ void arpOffWithEditorTest()
     editor.reset();
 }
 
+// DAW から来る「止めて」の合図・バイパス・余韻の長さ
+void hostTest()
+{
+    std::cout << "\n== Panic, MIDI controllers, bypass and tail length ==\n";
+    using M = juce::MidiMessage;
+    struct Rig
+    {
+        std::unique_ptr<DF8Processor> owned = std::make_unique<DF8Processor>();  // 大きいのでスタックには置かない
+        DF8Processor& p = *owned;
+        juce::AudioBuffer<float> buf { 2, 256 };
+        juce::MidiBuffer pending;
+        bool bypassed = false;
+        double level = 0.0;  // 最後の render の大きさ（実効値、dB）
+        Rig()
+        {
+            p.prepareToPlay (48000.0, 256);
+            p.initVoice();
+            turn (p, "aa", 0.001f);
+            turn (p, "ar", 0.05f);
+        }
+        void send (const M& m) { pending.addEvent (m, 0); }
+        double render (double seconds)
+        {
+            double sum = 0.0;
+            const int blocks = juce::jmax (1, juce::roundToInt (seconds * 48000.0 / 256.0));
+            for (int b = 0; b < blocks; ++b)
+            {
+                juce::MidiBuffer m;
+                m.swapWith (pending);
+                buf.clear();
+                if (bypassed) p.processBlockBypassed (buf, m); else p.processBlock (buf, m);
+                for (int c = 0; c < 2; ++c) sum += std::pow (buf.getRMSLevel (c, 0, 256), 2.0) / 2.0;
+            }
+            return level = juce::Decibels::gainToDecibels (std::sqrt (sum / blocks), -200.0);
+        }
+        int held() const { int n = 0; for (auto& s : p.voiceStates) n += s.load() == 2; return n; }
+    };
+    auto db = [] (double x) { return juce::String (x, 0) + " dB"; };
+    const auto on = [] (int n) { return M::noteOn (1, n, 0.8f); };
+    const auto off = [] (int n) { return M::noteOff (1, n); };
+    auto wet = [] (DF8Processor& p) { for (auto [id, v] : { std::pair { "dmx", 0.8f }, { "dfb", 0.9f }, { "rvm", 0.8f }, { "rvd", 8.0f } }) turn (p, id, v); };
+
+    {
+        Rig r;
+        wet (r.p);
+        r.send (M::controllerEvent (1, 64, 127));
+        for (int n : { 48, 55, 60 }) r.send (on (n));
+        r.render (1.0);
+        r.p.panicWanted = true;  // Panic ボタンと同じ
+        r.render (0.1);
+        const auto quiet = r.render (0.3);
+        r.send (on (64)); r.render (0.2);
+        const auto next = r.level;
+        r.send (off (64)); r.render (0.1);
+        check ("Panic stops hung notes, the pedal and the effect tails; the next note plays normally",
+               quiet < -90.0 && next > -40.0 && r.held() == 0, db (quiet) + ", next note " + db (next) + ", " + juce::String (r.held()) + " held");
+    }
+    {
+        Rig r;
+        turn (r.p, "arpOn", 1); turn (r.p, "arpLatch", 1);
+        for (int n : { 48, 55 }) r.send (on (n));
+        r.render (0.5);
+        r.p.panicWanted = true;  // 鍵を離した合図が届かないまま
+        r.render (0.2);
+        const auto quiet = r.render (0.5);
+        turn (r.p, "arpOn", 0);
+        const auto still = r.render (0.5);
+        check ("Panic also forgets the keys of the arpeggiator", quiet < -90.0 && still < -90.0, db (quiet) + ", arp off " + db (still));
+    }
+    {
+        Rig r;
+        turn (r.p, "ar", 1.0f);
+        r.send (on (60)); r.send (M::controllerEvent (1, 64, 127)); r.send (on (64)); r.render (0.3); r.send (off (64)); r.render (0.1);
+        r.send (M::allNotesOff (1)); r.render (0.05);
+        const auto tail = r.level;
+        const int after = r.held();
+        r.send (on (67)); r.render (0.1); r.send (off (67)); r.render (0.1);
+        check ("CC 123 lets every note go (the release still sounds, the pedal stays down)", after == 0 && tail > -60.0 && r.held() == 1,
+               juce::String (after) + " held, tail " + db (tail) + ", then " + juce::String (r.held()) + " with the pedal");
+        r.send (M::allSoundOff (1)); r.render (0.05);
+        const auto quiet = r.render (0.1);
+        check ("CC 120 stops the sound at once", quiet < -90.0, db (quiet));
+        r.send (M::controllerEvent (1, 64, 127)); r.send (on (60)); r.render (0.1); r.send (off (60)); r.render (0.1);
+        const int withPedal = r.held();
+        r.send (M::allControllersOff (1)); r.render (0.1);
+        check ("CC 121 lets go of the pedal", withPedal == 1 && r.held() == 0, juce::String (withPedal) + " -> " + juce::String (r.held()));
+    }
+    {
+        Rig r;
+        wet (r.p);
+        for (int n : { 48, 55 }) r.send (on (n));
+        r.render (0.5);
+        r.bypassed = true;
+        r.render (0.05);
+        const auto silent = r.render (0.2);
+        r.send (off (48)); r.send (off (55)); r.render (0.1);
+        r.bypassed = false;
+        const auto back = r.render (0.5);
+        check ("Bypass is silent, and keys let go during it do not hang", silent < -190.0 && back < -90.0 && r.held() == 0, db (silent) + ", back on " + db (back));
+        r.bypassed = true; r.render (0.1);
+        r.send (on (60)); r.render (0.1);
+        r.bypassed = false;
+        const auto playing = r.render (0.3);
+        r.send (off (60)); r.render (0.2);
+        check ("A key held when bypass ends sounds", playing > -40.0 && r.held() == 0, db (playing));
+        // 切り替えの所がつながっているか（いちばん鋭い角を、鳴っている音と比べる）
+        Rig s;
+        for (auto [id, v] : { std::pair { "fc", 250.0f }, { "fenv", 0.0f }, { "as", 1.0f } }) turn (s.p, id, v);
+        s.send (on (48)); s.render (0.5);
+        std::vector<float> x;
+        auto take = [&] (int blocks) { for (int b = 0; b < blocks; ++b) { s.render (0.005); x.insert (x.end(), s.buf.getReadPointer (0), s.buf.getReadPointer (0) + 256); } };
+        auto corner = [&] (size_t a, size_t b) { float m = 0; for (size_t i = juce::jmax<size_t> (a, 2); i < b; ++i) m = juce::jmax (m, std::abs (x[i] - 2 * x[i - 1] + x[i - 2])); return m; };
+        take (20);
+        const auto steady = corner (0, x.size());
+        const auto from = x.size();
+        s.bypassed = true; take (20);
+        const auto jump = juce::Decibels::gainToDecibels (corner (from, x.size()) / steady);
+        check ("Bypass fades out without a click", jump < 6.0f, juce::String (jump, 1) + " dB");
+    }
+    {
+        // 余韻の長さ: 本当に消えるまでより短くないか（書き出しで切れないように）、長すぎないか
+        struct Set { const char* id; float value; };
+        struct Case { const char* name; std::vector<Set> sets; };
+        for (const auto& [name, set] : { Case { "short, dry", { { "rvm", 0 }, { "dmx", 0 } } },
+                                         Case { "release 4 s", { { "rvm", 0 }, { "dmx", 0 }, { "ar", 4 }, { "frl", 4 } } },
+                                         Case { "delay .4 s x 80%", { { "rvm", 0 }, { "dmx", 0.5f }, { "dt", 0.4f }, { "dfb", 0.8f }, { "dhc", 12000 } } },
+                                         Case { "hall 6 s", { { "rvm", 0.6f }, { "rvt", 2 }, { "rvd", 6 }, { "dmx", 0 } } } })
+        {
+            Rig r;
+            turn (r.p, "fc", 6000);
+            for (auto [id, v] : set) turn (r.p, id, v);
+            r.send (on (60)); const auto loud = r.render (0.5);
+            r.send (off (60));
+            double t = 0.0;
+            while (t < 30.0 && r.render (0.1) > loud - 60.0) t += 0.1;
+            const double tail = r.p.getTailLengthSeconds();
+            check (juce::String ("Tail length: ") + name, tail >= t && tail < t * 2.5 + 0.5, "says " + juce::String (tail, 1) + " s, -60 dB after " + juce::String (t, 1) + " s");
+        }
+    }
+}
+
+// 時間のかかりそうな処理の目安（合否は見ない）
+void timingInfo()
+{
+    std::cout << "\n== Timing (for information) ==\n";
+    auto ms = [] (const char* name, int times, const std::function<void()>& f)
+    {
+        const auto t = juce::Time::getMillisecondCounterHiRes();
+        for (int i = 0; i < times; ++i) f();
+        std::cout << "    " << name << ": " << juce::String ((juce::Time::getMillisecondCounterHiRes() - t) / times, 1) << " ms\n";
+    };
+    ms ("make an instance", 5, [] { const auto made = std::make_unique<DF8Processor>(); });
+    const auto owned = std::make_unique<DF8Processor>();
+    auto& p = *owned;
+    p.prepareToPlay (48000.0, 512);
+    // 本物と同じ数の音色を置いた一覧（同梱の音色を書き出した一時フォルダー）
+    {
+        const auto voices = VoiceFile::folderOverride(), settings = AppSettings::fileOverride();
+        VoiceFile::folderOverride() = voices.getSiblingFile ("Timing Voices");
+        AppSettings::fileOverride() = voices.getSiblingFile ("Timing settings.json");
+        const auto items = FactoryVoices::embedded();
+        ms ("write the factory voices for the first time", 1, [&] { FactoryVoices::install (items); });
+        ms ("check them at the next start", 3, [&] { FactoryVoices::install (items); });
+        size_t found = 0;
+        ms ("scan the voice library", 5, [&] { found = VoiceLibrary::scan (VoiceFile::folderOverride()).entries.size(); });
+        std::cout << "    (" << (int) found << " voices)\n";
+        VoiceFile::folderOverride() = voices;
+        AppSettings::fileOverride() = settings;
+    }
+    std::unique_ptr<juce::AudioProcessorEditor> editor;
+    ms ("open the editor", 3, [&]
+    {
+        if (editor != nullptr) p.editorBeingDeleted (editor.get());
+        editor.reset();
+        editor.reset (p.createEditorAndMakeActive());
+    });
+    auto& ed = dynamic_cast<DF8Editor&> (*editor);
+    juce::AudioBuffer<float> buf (2, 512);
+    juce::MidiBuffer m;
+    m.addEvent (juce::MidiMessage::noteOn (1, 48, 0.9f), 0);
+    for (int i = 0; i < 300; ++i) { p.processBlock (buf, m); m.clear(); }
+    ms ("paint the main page", 10, [&] { ed.createComponentSnapshot (ed.getLocalBounds()); });
+    ed.setScopeShown (true);
+    auto& scope = ed.getScopePage();
+    for (int i = 0; i < 300; ++i) { p.processBlock (buf, m); if (i % 5 == 0) scope.refreshForTest(); }
+    ms ("paint the Scope page, 2D", 10, [&] { scope.createComponentSnapshot (scope.getLocalBounds()); });
+    scope.setView3D (true);
+    ms ("paint the Scope page, 3D", 10, [&] { scope.createComponentSnapshot (scope.getLocalBounds()); });
+    p.editorBeingDeleted (editor.get());
+    editor.reset();
+}
+
 int main (int argc, char** argv)
 {
+    std::cout << std::unitbuf;  // 途中で落ちても、そこまでの結果が残るように
     juce::ScopedJuceInitialiser_GUI juceInit;
     FactoryVoices::autoInstallEnabled() = false;  // 画面を作っても本物の Voices に書き出さない
     const auto work = argc > 1 ? juce::File::getCurrentWorkingDirectory().getChildFile (argv[1])
@@ -965,6 +1187,8 @@ int main (int argc, char** argv)
     editorTest (work.getChildFile ("Editor"));
     arpOffTest();
     arpOffWithEditorTest();
+    hostTest();
+    timingInfo();
 
     std::cout << "\n" << (failures == 0 ? "All passed" : juce::String (failures) + " failed") << "\n";
     return failures == 0 ? 0 : 1;

@@ -6,11 +6,12 @@
   "category": "FX",
   "tags": [
     "Evolving",
-    "Hard"
+    "Hard",
+    "Long Tail"
   ],
   "comment": "OSCar style resonance sweep: the dual filter near self-oscillation, swept by a slow triangle, driven, with echoes.",
   "created": "2026-12-21T14:37:37.387+09:00",
-  "modified": "2026-12-21T14:37:37.387+09:00",
+  "modified": "2026-12-23T01:37:50.340+09:00",
   "params": {
     "o1w": "Saw",
     "o1o": "8'",

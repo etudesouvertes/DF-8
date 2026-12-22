@@ -11,7 +11,7 @@
   ],
   "comment": "Saw and pulse pad with an 8-stage phaser locked to 4 bars, strong feedback. Stereo delay and a dark hall.",
   "created": "2026-12-22T17:16:09.704+09:00",
-  "modified": "2026-12-22T17:16:09.704+09:00",
+  "modified": "2026-12-23T01:37:26.177+09:00",
   "params": {
     "o1w": "Saw+Pulse",
     "o1o": "8'",
@@ -77,7 +77,7 @@
     "rvt": "Hall",
     "rvd": 4.5,
     "rvm": 0.28,
-    "vol": 0.93,
+    "vol": 0.718,
     "dmd": "Stereo",
     "dsy": "1/4D",
     "dhc": 3500.0,

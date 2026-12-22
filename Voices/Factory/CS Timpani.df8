@@ -10,7 +10,7 @@
   ],
   "comment": "Yamaha CS style timpani: triangle and sine at 16', the pitch settles from above, noise for the mallet. Hall reverb.",
   "created": "2026-12-21T08:02:53.342+09:00",
-  "modified": "2026-12-21T12:05:47.753+09:00",
+  "modified": "2026-12-23T05:36:57.197+09:00",
   "params": {
     "o1w": "Tri",
     "o1o": "16'",
@@ -66,7 +66,7 @@
     "ud": 0.3,
     "gl": 0.0,
     "vin": 0.2,
-    "spr": 0.4,
+    "spr": 0.3,
     "pb": 2,
     "cho": "Off",
     "drv": 0.15,

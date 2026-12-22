@@ -10,7 +10,7 @@
   ],
   "comment": "Prophet-5 style sample and hold: the LFO's random steps move a resonant filter. Hall reverb.",
   "created": "2026-12-20T23:19:20.476+09:00",
-  "modified": "2026-12-21T12:05:47.753+09:00",
+  "modified": "2026-12-23T05:36:57.197+09:00",
   "params": {
     "o1w": "Saw",
     "o1o": "8'",
@@ -66,7 +66,7 @@
     "ud": 0.3,
     "gl": 0.0,
     "vin": 0.45,
-    "spr": 0.8,
+    "spr": 0.6,
     "pb": 2,
     "cho": "Off",
     "drv": 0.15,

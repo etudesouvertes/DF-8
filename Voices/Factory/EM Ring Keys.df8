@@ -8,9 +8,9 @@
     "Metallic",
     "Punchy"
   ],
-  "comment": "EMS style keys: triangles an octave and a fifth apart through the ring modulator, a decaying filter. Real spring reverb.",
+  "comment": "EMS style keys: triangles an octave and a fifth apart through the ring modulator, a decaying filter. Spring reverb.",
   "created": "2026-12-21T09:20:11.720+09:00",
-  "modified": "2026-12-21T12:05:47.753+09:00",
+  "modified": "2026-12-23T01:37:50.340+09:00",
   "params": {
     "o1w": "Tri",
     "o1o": "8'",
@@ -76,6 +76,6 @@
     "rvt": "Spring",
     "rvd": 1.8,
     "rvm": 0.2,
-    "vol": 0.7
+    "vol": 0.808
   }
 }

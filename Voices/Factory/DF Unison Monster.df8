@@ -6,11 +6,12 @@
   "category": "Lead",
   "tags": [
     "Fat",
-    "Unison"
+    "Unison",
+    "Mono"
   ],
   "comment": "All eight voices stacked in unison, with the sub oscillator and output drive. A little high-pass to keep the low end clean, plate reverb.",
   "created": "2026-12-19T23:39:06.103+09:00",
-  "modified": "2026-12-21T12:05:47.753+09:00",
+  "modified": "2026-12-23T01:37:50.340+09:00",
   "params": {
     "o1w": "Saw",
     "o1o": "8'",

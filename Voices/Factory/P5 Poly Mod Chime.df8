@@ -11,7 +11,7 @@
   ],
   "comment": "Prophet-5 style bell: Osc B at an inharmonic interval drives Osc A through Poly Mod. Hall reverb.",
   "created": "2026-12-20T23:19:20.476+09:00",
-  "modified": "2026-12-21T12:05:47.753+09:00",
+  "modified": "2026-12-23T01:36:35.188+09:00",
   "params": {
     "o1w": "Tri",
     "o1o": "8'",
@@ -51,7 +51,7 @@
     "ar": 2.4,
     "avel": 0.6,
     "pmFe": 0.0,
-    "pmO2": 0.75,
+    "pmO2": 0.55,
     "pmF": "On",
     "pmPW": "Off",
     "pmC": "Off",

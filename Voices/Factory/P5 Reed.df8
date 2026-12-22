@@ -8,9 +8,9 @@
     "Thin",
     "Soft"
   ],
-  "comment": "Prophet-5 style reed: a narrow pulse, half key tracking, a touch of noise and delayed vibrato on the wheel. Vibrato fades in, plate reverb.",
+  "comment": "Prophet-5 style reed: a narrow pulse, half key tracking and a touch of noise. Vibrato fades in, plate reverb.",
   "created": "2026-12-20T23:19:20.476+09:00",
-  "modified": "2026-12-21T12:05:47.753+09:00",
+  "modified": "2026-12-23T01:37:50.340+09:00",
   "params": {
     "o1w": "Pulse",
     "o1o": "8'",

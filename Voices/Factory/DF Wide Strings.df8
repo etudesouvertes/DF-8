@@ -11,7 +11,7 @@
   ],
   "comment": "Saw strings through a deep, slow Ensemble chorus with a wet mix. High shelf for air, long hall with pre-delay.",
   "created": "2026-12-22T17:16:09.704+09:00",
-  "modified": "2026-12-22T17:16:09.704+09:00",
+  "modified": "2026-12-23T01:37:26.177+09:00",
   "params": {
     "o1w": "Saw",
     "o1o": "8'",
@@ -77,7 +77,7 @@
     "rvt": "Hall",
     "rvd": 3.8,
     "rvm": 0.25,
-    "vol": 0.99,
+    "vol": 0.798,
     "dmd": "Ping-Pong",
     "dsy": "Off",
     "dhc": 3291.0,

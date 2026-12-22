@@ -11,7 +11,7 @@
   ],
   "comment": "Narrow pulse clav with a fast filter snap through Tube drive. EQ lifts the bite, short spring reverb.",
   "created": "2026-12-22T17:16:09.704+09:00",
-  "modified": "2026-12-22T17:16:09.704+09:00",
+  "modified": "2026-12-23T01:37:26.177+09:00",
   "params": {
     "o1w": "Pulse",
     "o1o": "8'",
@@ -77,7 +77,7 @@
     "rvt": "Spring",
     "rvd": 1.1,
     "rvm": 0.12,
-    "vol": 0.78,
+    "vol": 0.675,
     "dmd": "Ping-Pong",
     "dsy": "Off",
     "dhc": 3291.0,

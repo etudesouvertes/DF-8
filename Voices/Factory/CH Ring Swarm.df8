@@ -6,11 +6,12 @@
   "category": "FX",
   "tags": [
     "Metallic",
-    "Evolving"
+    "Evolving",
+    "Long Tail"
   ],
   "comment": "Rhodes Chroma style FX: ring-modulated oscillators whose pitch is stepped by the S&H LFO, echoes and a hall.",
   "created": "2026-12-21T14:37:37.387+09:00",
-  "modified": "2026-12-21T14:37:37.387+09:00",
+  "modified": "2026-12-23T05:36:57.197+09:00",
   "params": {
     "o1w": "Saw",
     "o1o": "8'",
@@ -66,7 +67,7 @@
     "ud": 0.3,
     "gl": 0.0,
     "vin": 0.3,
-    "spr": 0.9,
+    "spr": 0.6,
     "pb": 2,
     "cho": "Off",
     "drv": 0.15,

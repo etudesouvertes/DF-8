@@ -10,9 +10,9 @@
     "Slow Attack",
     "Long Tail"
   ],
-  "comment": "Korg style pad: saw and pulse with a slow width sweep, the LFO breathes the filter, ensemble I. Hall reverb.",
+  "comment": "Korg style pad: saw and pulse with a slow width sweep, the LFO breathes the filter, chorus I. Hall reverb.",
   "created": "2026-12-21T08:13:30.039+09:00",
-  "modified": "2026-12-21T12:05:47.753+09:00",
+  "modified": "2026-12-23T01:37:50.340+09:00",
   "params": {
     "o1w": "Saw+Pulse",
     "o1o": "8'",

@@ -9,7 +9,7 @@
   ],
   "comment": "SEM filter in the notch position with a snappy envelope. Plate reverb.",
   "created": "2026-12-19T23:39:06.103+09:00",
-  "modified": "2026-12-21T12:05:47.753+09:00",
+  "modified": "2026-12-23T01:37:26.177+09:00",
   "params": {
     "o1w": "Pulse",
     "o1o": "8'",
@@ -75,6 +75,6 @@
     "rvt": "Plate",
     "rvd": 1.2,
     "rvm": 0.1,
-    "vol": 0.7
+    "vol": 0.606
   }
 }
