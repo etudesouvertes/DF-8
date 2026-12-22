@@ -151,7 +151,7 @@ static juce::String formatValue (const ParamDef& d, float v)
 {
     const juce::String u (d.unit);
     if (u == "hpf" && v < 20.5f) return "off";
-    if (u == "hz" || u == "hpf") return v < 999.5f ? juce::String (v, v < 10 ? 2 : 0) + " Hz" : juce::String (v / 1000, 1) + " kHz";
+    if (u == "hz" || u == "hpf") return v < 999.5f ? (v < 9.995f ? juce::String (v, 2) : juce::String (juce::roundToInt (v))) + " Hz" : juce::String (v / 1000, 1) + " kHz";
     if (u == "s")  return v < 0.001f ? juce::String ("off") : v < 0.9995f ? juce::String (juce::roundToInt (v * 1000)) + " ms" : juce::String (v, 2) + " s";
     if (u == "bi") return (v > 0 ? "+" : "") + juce::String (juce::roundToInt (v * 100));
     if (u == "ct") return (v > 0 ? "+" : "") + juce::String (juce::roundToInt (v)) + " ct";

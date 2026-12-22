@@ -26,6 +26,14 @@ TOUR = [
 ]
 SEG = 4.4  # 1 音色の長さ（秒）。最後の 0.5 秒は余韻
 SCOPE_SEG = 11.0  # Scope ページの場面の長さ（秒）
+BAR2 = 8 * BEAT  # 音を作る場面の 1 段（2 小節、約 4.3 秒）
+CARD = 2.6  # 場面の題の長さ（秒）
+# アルペジエーターを入れた音色（音色, 大きい行, 小さい行, 押さえる和音, 音量 dB, 長さ）。テンポは音色のもの
+NEW_TOUR = [
+    ("DF Arp Gated Pad", "DF Arp Gated Pad", "Chord mode  -  rests and ties chop a held chord", [48, 55, 60, 63], 7.0, 5.2),
+    ("DF Arp Crystal", "DF Arp Crystal", "Sixteenth triplets rising over three octaves", [60, 63, 67, 74], 0.0, 5.2),
+    ("DF Arp Seq Bass", "DF Arp Seq Bass", "Accents and octave jumps from the step lanes", [36, 39, 43, 46], 4.0, 5.2),
+]
 # サウンドロゴ（tools/promo の音色。8 声を 1 つの A4 に重ねる）と、オープニング・終わりの表題
 LOGO_VOICE = "Sound Logo"
 LOGO_GAIN = 3.0  # 本編より少し大きく（AD-6 と同じ）。新しく作った DF-8 で鳴らすので、冒頭と終わりは同じ音になる
@@ -79,6 +87,130 @@ def phrase(kind, t0, ev):
             chord(st * b, [n + 12 for n in c], ln * b, 0.75)
 
 
+# 音を作る場面。1 段 = 2 小節: (大きい行, 小さい行, 矢印の操作, 音量 dB)。
+#   操作は (始まりからの秒, 終わり, ID, 値) = つまみを回す、終わりが None = 選ぶ、("click", 秒, 字) = 上の帯のボタン。
+#   音量は、段の途中で変えるなら [(秒, dB), …]
+def build(steps, t, ev, play):
+    """段を順に並べる。play(t, 段の番号) が 2 小節分の音符を置く"""
+    for i, (big, small, acts, db) in enumerate(steps):
+        ev.append((t, "cap %.3f %s|%s" % (t, big, small)))
+        for at, d in db if isinstance(db, list) else [(0, db)]:
+            ev.append((t + at, "gain %.3f %.1f" % (t + at, d)))
+        for a in acts:
+            if a[0] == "click":
+                ev.append((t + a[1], "click %.3f %s" % (t + a[1], a[2])))
+            elif a[1] is None:
+                ev.append((t + a[0], "pick %.3f %s %s" % (t + a[0], a[2], a[3])))
+            else:
+                ev.append((t + a[0], "turn %.3f %.3f %s %s" % (t + a[0], t + a[1], a[2], a[3])))
+        play(t, i)
+        t += BAR2
+    return t
+
+
+def note(ev, t, n, dur, vel=0.8):
+    ev.append((t, "on %.4f %d %.2f" % (t, n, vel)))
+    ev.append((t + dur, "off %.4f %d" % (t + dur, n)))
+
+
+def card(ev, t, big, small):
+    ev.append((t, "title %.3f %.3f %s|%s" % (t, t + CARD, big, small)))
+    return t + CARD - 0.8  # 題が消えきる前に演奏を始める（無音を短く）
+
+
+def raw_start(ev, t, **p):
+    """Init から、フィルターも残響もない裸の音にする"""
+    ev.append((t, "init %.3f" % t))
+    base = dict(o2l="0%", fc="20.0 kHz", fr="0%", fdr="0%", fenv="0", fkey="0%", fvel="0%", aa="2 ms", ad="500 ms", ar="60 ms",
+                drv="0%", vin="0%", spr="0%", vol="60%")
+    base["as"] = "100%"
+    base.update(p)
+    for k, v in base.items():
+        ev.append((t, "set %.3f %s %s" % (t, k, v)))
+
+
+def bass_scene(t, ev):
+    t = card(ev, t, "Build a bass", "From one raw saw wave to a fat analog bass")
+    ev.append((t - 0.9, "page %.3f off" % (t - 0.9)))
+    raw_start(ev, t - 0.9)
+    riff = [36, 36, 48, 36, 39, 36, 46, 48, 36, 36, 48, 36, 43, 41, 39, 34]
+
+    def play(t0, i):
+        for k, n in enumerate(riff):
+            legato = i >= 7 and k % 4 == 1  # グライドの段は、次の音へつなぐ
+            note(ev, t0 + k * 0.5 * BEAT, n, (0.56 if legato else 0.42) * BEAT, 0.95 if k % 4 == 0 else 0.75)
+
+    return build([
+        ("1. One raw saw wave", "A single oscillator with the filter wide open", [], 11.0),
+        ("2. Go low", "Osc A down to 16', plus a sub oscillator underneath", [(0.9, None, "o1o", "16'"), (2.1, 3.2, "sub", "50%")], 11.0),
+        ("3. Add a second oscillator", "A few cents apart, the two waves beat against each other", [(0.7, None, "o2o", "16'"), (1.5, 2.4, "o2l", "70%"), (3.0, 3.9, "o2f", "+12 ct")], 11.0),
+        ("4. Close the ladder filter", "24 dB per octave: the fizz goes, the weight stays", [(0.8, 3.0, "fc", "190 Hz")], 11.0),
+        ("5. Let the envelope snap it open", "Every note gets a punchy attack", [(0.6, 1.6, "fenv", "+55"), (2.3, 3.1, "fs", "10%"), (3.4, 4.1, "fd", "220 ms")], 13.0),
+        ("6. Resonance and filter drive", "Push the ladder: it growls and squelches", [(0.7, 1.8, "fr", "50%"), (2.5, 3.6, "fdr", "75%")], [(0, 13.0), (0.7, 11.0), (2.8, 8.0)]),
+        ("7. Warm it up", "Output drive adds saturation", [(0.8, 2.2, "drv", "45%")], [(0, 8.0), (1.1, 4.0), (1.7, 1.5)]),
+        ("8. Mono, glide and drift", "Legato notes slide; Vintage lets the pitch and cutoff wander", [(0.7, None, "vm", "Mono"), (1.4, 2.2, "gl", "70 ms"), (2.9, 3.8, "vin", "50%")], 1.5),
+        ("Now play the filter", "One knob, a whole performance", [(0.3, 2.1, "fc", "900 Hz"), (2.3, 4.0, "fc", "160 Hz")], 1.0),
+    ], t, ev, play)
+
+
+def pad_scene(t, ev):
+    t = card(ev, t, "Build a pad", "Drift, detune and slow movement: the analog charm")
+    ev.append((t - 0.9, "page %.3f off" % (t - 0.9)))
+    raw_start(ev, t - 0.9, o1w="Pulse", fc="5.0 kHz", ar="120 ms", lr="0.45 Hz", vol="50%")
+    chords = [Cm9, Abmaj7, Fm9, Bb6]
+
+    def play(t0, i):
+        for n in chords[i % 4]:
+            note(ev, t0 + 0.02, n + 12 if n < 46 else n, BAR2 - 0.06, 0.65)
+
+    return build([
+        ("1. A plain pulse wave", "Static and buzzy, like a cheap organ", [], 7.0),
+        ("2. Make the pulse width breathe", "A slow LFO moves the width: classic PWM", [(0.8, 2.4, "lpw", "55%")], 7.0),
+        ("3. Layer a detuned saw", "Two waves drifting in and out of phase", [(0.7, 1.7, "o2l", "65%"), (2.3, 3.3, "o2f", "-9 ct")], 7.0),
+        ("4. Turn up Vintage", "Each of the 8 voices gets its own errors in pitch and cutoff, slowly wandering", [(0.7, 2.0, "vin", "75%"), (2.7, 3.7, "spr", "85%")], 7.0),
+        ("5. Swap in the SEM filter", "A gentle 12 dB slope, closed down for warmth", [(0.8, None, "ft", "SEM"), (1.7, 3.4, "fc", "750 Hz")], 7.0),
+        ("6. Slow everything down", "Soft attack, long release, and the filter opens with it",
+         [(0.5, 1.1, "aa", "600 ms"), (1.6, 2.2, "ar", "2.20 s"), (2.7, 3.2, "fa", "1.40 s"), (3.6, 4.1, "fenv", "+30")], 8.0),
+        ("7. Open the FX page", "Six effects in a row: click a box to switch one on", [("click", 0.8, "FX"), (2.2, None, "cho", "I+II")], 8.0),
+        ("8. A slow phaser", "Adds one more layer of movement", [(0.7, None, "fxPha", "On"), (1.6, 2.4, "phR", "0.20 Hz"), (3.0, 3.8, "phM", "45%")], 8.0),
+        ("9. Put it in a hall", "Echo and a long reverb for depth", [(0.5, 1.2, "dmx", "18%"), (1.8, None, "rvt", "Hall"), (2.4, 3.0, "rvd", "4.50 s"), (3.4, 4.1, "rvm", "35%")], 8.0),
+        ("From a buzz to a living pad", "Nothing here stands still", [("click", 0.8, "FX")], 8.0),
+        ("From a buzz to a living pad", "Nothing here stands still", [], 8.0),
+    ], t, ev, play)
+
+
+def arp_scene(t, ev):
+    t = card(ev, t, "Draw a pattern", "The 32-step arpeggiator")
+    t1 = t - 0.9
+    ev.append((t1, "voice %.3f P5 Pluck" % t1))
+    ev.append((t1, "page %.3f arp" % t1))
+    for k, v in (("arpBpm", "112 BPM"), ("dsy", "1/8D"), ("dmx", "18%")):
+        ev.append((t1, "set %.3f %s %s" % (t1, k, v)))
+    chords = [[48, 55, 58, 63], [44, 51, 55, 60], [41, 48, 56, 60], [46, 53, 58, 62]]
+
+    def play(t0, i):
+        for n in chords[i % 4]:
+            note(ev, t0, n, BAR2 - 0.03, 0.8)
+
+    end = build([
+        ("Hold a chord, switch it on", "The Arp page: every held note takes its turn", [(1.6, None, "arpOn", "On")], [(0, -1.0), (1.5, 2.5)]),
+        ("Order and range", "Six modes, up to four octaves", [(0.7, None, "arpMode", "Up/Down"), (2.2, None, "arpOct", "2 Oct")], 2.5),
+        ("Draw the accents", "Drag across the velocity lane", [], 4.0),
+        ("Rests and ties", "Switch steps off, let others run into the next", [], 4.0),
+        ("Octave jumps", "Each step can leap up to two octaves", [], 4.0),
+        ("One held chord, a whole riff", "The pattern is saved with the voice", [(0.6, 1.5, "arpSwing", "30%")], 4.0),
+    ], t, ev, play)
+
+    def step(a, b, lane, vals):
+        ev.append((a, "step %.3f %.3f %s %s" % (a, b, lane, ",".join("%g" % v for v in vals))))
+
+    step(t + 2 * BAR2 + 0.8, t + 2 * BAR2 + 2.8, "vel", [1, .3, .45, .8, .3, .45, 1, .3, .4, .8, .3, .45, 1, .35, .7, .5])
+    step(t + 3 * BAR2 + 0.7, t + 3 * BAR2 + 1.9, "play", [1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 1, 0])
+    step(t + 3 * BAR2 + 2.6, t + 3 * BAR2 + 3.8, "gate", [1, .4, .4, 1, .4, .4, .8, .4, .4, 1, .4, .4, .8, .4, .3, .3])
+    step(t + 4 * BAR2 + 0.8, t + 4 * BAR2 + 2.2, "oct", [0, 0, 0, 1, 0, 0, -1, 0, 0, 1, 0, 0, 2, 0, 1, 0])
+    return end
+
+
 def script():
     ev = [(0, "size 1260 916")]
     # オープニング（AD-6・BZ-16 と同じ）: マークの青い点が出る 0.9 秒にサウンドロゴ（A4 を 1 音）
@@ -104,6 +236,17 @@ def script():
         ev.append((t + st, "on %.3f %d 0.8" % (t + st, n)))
         ev.append((t + en, "off %.3f %d" % (t + en, n)))
     t += SCOPE_SEG
+    # 音を作る場面（ベース・パッド）、アルペジエーター、アルペジエーターの音色
+    t = bass_scene(t, ev)
+    t = pad_scene(t, ev)
+    t = arp_scene(t, ev)
+    for voice, big, small, held, db, seg in NEW_TOUR:
+        ev.append((t, "voice %.3f %s" % (t, voice)))
+        ev.append((t, "gain %.3f %.1f" % (t, db)))
+        ev.append((t, "cap %.3f %s|%s" % (t, big, small)))
+        for n in held:
+            note(ev, t + 0.1, n, seg - 0.7, 0.8)
+        t += seg
     ev.append((t, "page %.3f off" % t))
     # 機能の一覧（Synthex Pad の和音の上に）。終わりの表題の背景が入りきるまで残す
     ev.append((t, "voice %.3f EL Synthex Pad" % t))
@@ -113,8 +256,8 @@ def script():
         for n in c:
             ev.append((t + t0, "on %.3f %d 0.6" % (t + t0, n)))
             ev.append((t + t1, "off %.3f %d" % (t + t1, n)))
-    ev.append((t, "list %.3f %.3f What's inside|217 factory voices in 14 vintage styles|Ladder and SEM filters, high-pass, poly mod, ring modulator"
-                  "|LFO delay and tremolo, unison, glide, analog drift|Chorus, Ensemble, delay, spring / plate / hall reverb"
+    ev.append((t, "list %.3f %.3f What's inside|246 factory voices, 14 vintage styles and DF-8 originals|Ladder and SEM filters, high-pass, poly mod, ring modulator"
+                  "|LFO delay and tremolo, unison, glide, analog drift|32-step arpeggiator: velocity, gate, octave and rest per step|Drive, EQ, phaser, chorus, delay, spring / plate / hall reverb"
                   "|Voice library: banks, categories, tags, search|Output scope with a 3D waterfall view|VST3 and Standalone for Windows" % (t + 0.2, t + 6.9)))
     # 終わりの表題（AD-6・BZ-16 と同じ）: Pad の余韻を下げ、青い点が出る 0.2 秒にサウンドロゴ
     ev.append((t + 6.0, "gain %.3f -40" % (t + 6.0)))
@@ -142,6 +285,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("out")
     ap.add_argument("--ffmpeg")
+    ap.add_argument("--audio", action="store_true", help="音だけを書き出す（音量の確認用）")
+    ap.add_argument("--jobs", type=int, default=max(1, min(12, (os.cpu_count() or 2) // 2)), help="コマを分けて同時に描く数")
     a = ap.parse_args()
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)
@@ -150,7 +295,13 @@ def main():
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write("# DF-8 紹介動画の台本（tools/make_promo.py が書いたもの）\n" + text)
     exe = os.path.join(ROOT, "build", "Release", "DF8PromoRender.exe")
-    subprocess.run([exe, path, out], check=True)
+    if a.audio:
+        subprocess.run([exe, path, out, "0", "0"], check=True)
+        return
+    shutil.rmtree(os.path.join(out, "frames"), ignore_errors=True)
+    procs = [subprocess.Popen([exe, path, out, str(i), str(a.jobs)]) for i in range(a.jobs)]
+    if any([p.wait() for p in procs]):
+        sys.exit("DF8PromoRender failed")
     ff = find_ffmpeg(a.ffmpeg)
     if not ff:
         sys.exit("ffmpeg not found (pip install imageio-ffmpeg, or pass --ffmpeg)")

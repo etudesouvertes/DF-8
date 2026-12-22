@@ -123,6 +123,9 @@ void fileFormatTest (const juce::File& root)
         }
         check ("Typed text gives the value back for every knob", params > 100 && bad == 0,
                juce::String (params) + " knobs, " + juce::String (bad) + " bad " + firstBad);
+        // 小数点以下は、10 Hz より上では出さない（juce::String (v, 0) は桁を落とさない）
+        const auto cutoff = static_cast<juce::AudioProcessorParameter*> (p.apvts.getParameter ("fc"))->getText (0.4f, 0);
+        check ("Hz values above 10 show no decimals", cutoff.endsWith (" Hz") && ! cutoff.containsChar ('.'), cutoff);
         auto typed = [&p] (const char* id, const char* text)
         {
             for (auto* ap : p.getParameters())
