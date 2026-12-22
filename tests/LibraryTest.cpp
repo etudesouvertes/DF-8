@@ -103,6 +103,43 @@ void fileFormatTest (const juce::File& root)
     check ("DF SEM Brass values come from the file", std::abs (value (p, "fc") - 520.0f) < 0.01f && (int) value (p, "ft") == 2,
            juce::String (value (p, "fc")));
 
+    // DAW で打ち込んだ文字: つまみに出る文字を打ち込むと、同じ値に戻る（VST3 の validator も確かめる）
+    {
+        int params = 0, bad = 0;
+        juce::String firstBad;
+        for (auto* ap : p.getParameters())
+        {
+            if (dynamic_cast<juce::AudioParameterFloat*> (ap) == nullptr)
+                continue;
+            auto* rp = static_cast<juce::AudioProcessorParameter*> (ap);
+            ++params;
+            for (int k = 0; k <= 40; ++k)
+            {
+                const auto text = rp->getText ((float) k / 40.0f, 0);
+                const auto back = rp->getText (rp->getValueForText (text), 0);
+                if (back != text && ++bad == 1)
+                    firstBad = rp->getName (40) + ": " + text + " -> " + back;
+            }
+        }
+        check ("Typed text gives the value back for every knob", params > 100 && bad == 0,
+               juce::String (params) + " knobs, " + juce::String (bad) + " bad " + firstBad);
+        auto typed = [&p] (const char* id, const char* text)
+        {
+            for (auto* ap : p.getParameters())
+                if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (ap); rp != nullptr && rp->getParameterID() == id)
+                    return rp->convertFrom0to1 (rp->getValueForText (text));
+            return -999.0f;
+        };
+        check ("Typed text with other spellings", std::abs (typed ("o1pw", "50%") - 0.5f) < 1e-4f && std::abs (typed ("o1pw", "50") - 0.5f) < 1e-4f
+                   && std::abs (typed ("fc", "1.4 kHz") - 1400.0f) < 0.5f && std::abs (typed ("fc", "800") - 800.0f) < 0.5f
+                   && std::abs (typed ("aa", "20 ms") - 0.02f) < 1e-4f && std::abs (typed ("aa", "1.5 s") - 1.5f) < 1e-4f
+                   && std::abs (typed ("aa", "20") - 0.02f) < 1e-4f && std::abs (typed ("hpf", "off") - 20.0f) < 0.01f
+                   && std::abs (typed ("eqLo", "+3 dB") - 3.0f) < 1e-4f && std::abs (typed ("eqLo", "-4.5") + 4.5f) < 1e-4f
+                   && std::abs (typed ("chR", "x2") - 0.5f) < 1e-3f && std::abs (typed ("fenv", "-40") + 0.4f) < 1e-4f
+                   && typed ("arpG1", "Tie") >= df8::Arpeggiator::kTie && std::abs (typed ("fmo", "Notch") - 0.5f) < 1e-4f,
+               juce::String (typed ("aa", "20")) + " " + juce::String (typed ("chR", "x2")));
+    }
+
     int badFactory = 0;
     for (const auto& item : FactoryVoices::embedded())
     {

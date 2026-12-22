@@ -151,8 +151,8 @@ static juce::String formatValue (const ParamDef& d, float v)
 {
     const juce::String u (d.unit);
     if (u == "hpf" && v < 20.5f) return "off";
-    if (u == "hz" || u == "hpf") return v < 1000 ? juce::String (v, v < 10 ? 2 : 0) + " Hz" : juce::String (v / 1000, 1) + " kHz";
-    if (u == "s")  return v < 0.001f ? juce::String ("off") : v < 1 ? juce::String (juce::roundToInt (v * 1000)) + " ms" : juce::String (v, 2) + " s";
+    if (u == "hz" || u == "hpf") return v < 999.5f ? juce::String (v, v < 10 ? 2 : 0) + " Hz" : juce::String (v / 1000, 1) + " kHz";
+    if (u == "s")  return v < 0.001f ? juce::String ("off") : v < 0.9995f ? juce::String (juce::roundToInt (v * 1000)) + " ms" : juce::String (v, 2) + " s";
     if (u == "bi") return (v > 0 ? "+" : "") + juce::String (juce::roundToInt (v * 100));
     if (u == "ct") return (v > 0 ? "+" : "") + juce::String (juce::roundToInt (v)) + " ct";
     if (u == "st") return (v > 0 && d.a < 0 ? "+" : "") + juce::String (juce::roundToInt (v)) + " st";
@@ -164,6 +164,28 @@ static juce::String formatValue (const ParamDef& d, float v)
     if (u == "bpm") return juce::String (juce::roundToInt (v)) + " BPM";
     if (u == "mo") return v < .17f ? "LP" : v < .42f ? "LP/N" : v < .58f ? "Notch" : v < .83f ? "N/HP" : "HP";
     return juce::String (juce::roundToInt (v * 100)) + "%";
+}
+
+// formatValue の逆: DAW で打ち込んだ文字を値に（"50%"、"20 ms"、"1.4 kHz"、"+3 dB"、"×2.00"、"Tie" など）。
+// 単位を省いたときは表示と同じ単位として読む（s は範囲を超える数なら ms）
+static float parseValue (const ParamDef& d, const juce::String& text)
+{
+    const juce::String u (d.unit);
+    const auto t = text.trim().toLowerCase();
+    if (t == "off" && (u == "hpf" || u == "s")) return d.a;
+    if (u == "gate" && t == "tie") return d.b;
+    if (u == "mo")
+        for (auto [name, v] : { std::pair { "lp/n", .25f }, { "n/hp", .75f }, { "notch", .5f }, { "lp", 0.0f }, { "hp", 1.0f } })
+            if (t == name) return v;
+    // 数の前の記号（×・x）を飛ばして、数を読む
+    const auto num = t.trimCharactersAtStart (juce::String::fromUTF8 ("\xc3\x97x "));
+    float v = num.getFloatValue();
+    const auto unitText = num.trimCharactersAtStart ("+-0123456789.,e ").trim();
+    if (u == "hz" || u == "hpf") { if (unitText.startsWith ("k")) v *= 1000.0f; }
+    else if (u == "s") { if (unitText.startsWith ("ms") || (unitText.isEmpty() && v > d.b)) v /= 1000.0f; }
+    else if (u == "rate") v = std::log2 (juce::jmax (1.0e-6f, v)) * 0.5f;
+    else if (u == "bi" || u == "gate" || u == "pct" || u.isEmpty()) v /= 100.0f;
+    return juce::jlimit (d.a, d.b, v);
 }
 
 static juce::AudioProcessorValueTreeState::ParameterLayout makeLayout()
@@ -190,7 +212,8 @@ static juce::AudioProcessorValueTreeState::ParameterLayout makeLayout()
             r = juce::NormalisableRange<float> (d.a, d.b, d.step);
         const ParamDef* dp = &d;
         layout.add (std::make_unique<juce::AudioParameterFloat> (id, d.name, r, d.def,
-            juce::AudioParameterFloatAttributes().withStringFromValueFunction ([dp] (float v, int) { return formatValue (*dp, v); })));
+            juce::AudioParameterFloatAttributes().withStringFromValueFunction ([dp] (float v, int) { return formatValue (*dp, v); })
+                                                 .withValueFromStringFunction ([dp] (const juce::String& t) { return parseValue (*dp, t); })));
     }
     return layout;
 }

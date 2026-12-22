@@ -59,7 +59,7 @@ cmake --build build --config Release --target DF8_VST3 DF8_Standalone DF8EngineT
 ## テスト
 `build/Release/DF8EngineTest.exe` は、どのフィルターモデルとボイスモードでも NaN やクリップが出ないことを確かめ、処理速度も測ります。ディレイ（Mode・Sync・Hi Cut / Lo Cut・Wow）、リバーブ（Pre-delay・Tone・Lo Cut）、EQ、フェイザー、エフェクトを切ったときも確かめます。アルペジエーターの音の順番・拍の時刻・長さ・休み・Tie・Latch・DAW の拍への合わせ方・Swing も確かめます（JUCE を使いません）。
 
-`build/Release/DF8LibraryTest.exe` は、音色のライブラリーを確かめます（ファイル形式、保存と読み込み、「*」、元に戻す、DAW の状態、一覧・絞り込み・整理、同梱の音色の書き出し、画面の確認と保存の流れ、Scope・Arp・FX のページ）。作業フォルダー（`DF8LibraryTest.exe out` のように渡す。省略すると一時フォルダー）だけを使い、本物の `Documents` と `settings.json` には書き込みません。画面の図（PNG）も作業フォルダーに書き出します。全部通れば終了コード 0 です。
+`build/Release/DF8LibraryTest.exe` は、音色のライブラリーを確かめます（ファイル形式、保存と読み込み、DAW でつまみの値を文字で打ち込んだときの読み方、「*」、元に戻す、DAW の状態、一覧・絞り込み・整理、同梱の音色の書き出し、画面の確認と保存の流れ、Scope・Arp・FX のページ）。作業フォルダー（`DF8LibraryTest.exe out` のように渡す。省略すると一時フォルダー）だけを使い、本物の `Documents` と `settings.json` には書き込みません。画面の図（PNG）も作業フォルダーに書き出します。全部通れば終了コード 0 です。
 
 ## 紹介動画
 `python tools/make_promo.py <出力フォルダー>` で、系統ごとの音色めぐりと Scope ページ（2D から 3D への切り替え）の紹介動画（`DF-8_intro.mp4`、約 88 秒）を作ります。始めと終わりは AD-6・BZ-16 と同じ Études ouvertes のマークと製品名で、マークの青い点に合わせてサウンドロゴ（8 声を重ねた A4。音色は `tools/promo/Sound Logo.df8`）が鳴ります。台本どおりに本物の音源と画面で鳴らし（`DF8PromoRender`、BZ-16 の台本と同じ考え方）、ffmpeg で MP4 にまとめます。先に `DF8PromoRender` をビルドし、ffmpeg は `--ffmpeg`・環境変数 `FFMPEG`・imageio-ffmpeg・PATH の順に探します
