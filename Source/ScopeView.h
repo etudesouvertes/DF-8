@@ -19,6 +19,73 @@ inline const juce::Colour heading {0xff4b545b};    // Scope ページの見出�
 inline const juce::Colour headingInk {0xff101214};
 }  // namespace ScopeColours
 
+// 2D / 3D の切り替え。灰色の溝に、選んでいる側だけ白いつまみが乗る（赤い点と濃い太字。選んでいない側は灰色の字）
+class ViewSwitch final : public juce::Component,
+                         public juce::SettableTooltipClient
+{
+public:
+    ViewSwitch() { setMouseCursor (juce::MouseCursor::PointingHandCursor); setWantsKeyboardFocus (false); }
+
+    std::function<void (int)> onChange;  // クリックで選んだとき（0 = 2D、1 = 3D）
+
+    void setSelected (int i) { if (i != selected) { selected = i; repaint(); } }
+    int getSelected() const { return selected; }
+
+    void paint (juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat().reduced (0.5f);
+        g.setColour (juce::Colour (0xffd3d7dc));
+        g.fillRoundedRectangle (r, 6.0f);
+        g.setColour (juce::Colour (0xffbcc2c9));
+        g.drawRoundedRectangle (r, 6.0f, 1.0f);
+        const float w = r.getWidth() / 2.0f;
+        for (int i = 0; i < 2; ++i)
+        {
+            auto seg = juce::Rectangle<float> (r.getX() + w * (float) i, r.getY(), w, r.getHeight());
+            const bool on = i == selected;
+            if (on)
+            {
+                auto thumb = seg.reduced (2.0f);
+                g.setColour (juce::Colours::black.withAlpha (0.12f));
+                g.fillRoundedRectangle (thumb.translated (0.0f, 1.0f), 4.5f);
+                g.setColour (juce::Colours::white);
+                g.fillRoundedRectangle (thumb, 4.5f);
+                g.setColour (juce::Colour (0xffa9b0b8));
+                g.drawRoundedRectangle (thumb, 4.5f, 1.0f);
+            }
+            const auto font = juce::Font (juce::FontOptions (13.0f, on ? juce::Font::bold : juce::Font::plain));
+            const juce::String label = i == 0 ? "2D" : "3D";
+            const float textW = juce::GlyphArrangement::getStringWidth (font, label);
+            const float dot = 6.0f, gap = 5.0f;
+            const float x = seg.getCentreX() - (dot + gap + textW) / 2.0f;
+            if (on)
+            {
+                g.setColour (juce::Colour (0xffe8352b));
+                g.fillEllipse (x, seg.getCentreY() - dot / 2.0f, dot, dot);
+            }
+            g.setColour (on ? ScopeColours::headingInk : (i == hover ? ScopeColours::heading : juce::Colour (0xff8a9099)));
+            g.setFont (font);
+            g.drawText (label, juce::Rectangle<float> (x + dot + gap, seg.getY(), textW + 2.0f, seg.getHeight()), juce::Justification::centredLeft, false);
+        }
+    }
+
+    void mouseMove (const juce::MouseEvent& e) override { setHover (segmentAt (e.position)); }
+    void mouseExit (const juce::MouseEvent&) override { setHover (-1); }
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        const int i = segmentAt (e.position);
+        if (i == selected) return;
+        selected = i;
+        repaint();
+        if (onChange) onChange (i);
+    }
+
+private:
+    int selected = 0, hover = -1;
+    int segmentAt (juce::Point<float> pt) const { return pt.x < (float) getWidth() / 2.0f ? 0 : 1; }
+    void setHover (int i) { if (i != hover) { hover = i; repaint(); } }
+};
+
 // 出力の波形とスペクトル。AD-6・BZ-16 の ScopeView を移したもの（色と文言を DF-8 に合わせた）。
 // compact = true は画面下の Mini Scope（波形とスペクトルを横に並べ、設定は Auto / Normalize 固定）。
 // compact = false は Scope ページ。DF-8 では 2D / 3D を切り替えられる（3D: 過去の波形とスペクトルを奥へ重ねる滝の図）
@@ -41,21 +108,9 @@ public:
         freezeButton.onClick = [this] { wake(); };
         addChildComponent (normalizeButton);
         addChildComponent (freezeButton);
-        for (auto* b : { &view2DButton, &view3DButton })
-        {
-            b->setRadioGroupId (1);
-            b->setClickingTogglesState (true);
-            b->setColour (juce::TextButton::buttonOnColourId, ScopeColours::headingInk);
-            b->setColour (juce::TextButton::textColourOnId, juce::Colours::white);
-            b->setWantsKeyboardFocus (false);
-            addChildComponent (*b);
-        }
-        view2DButton.setConnectedEdges (juce::Button::ConnectedOnRight);
-        view3DButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
-        view2DButton.setToggleState (true, juce::dontSendNotification);
-        view3DButton.setTooltip ("3D: the last 3 seconds of waveforms and spectra, newest in front");
-        view2DButton.onClick = [this] { setView3D (false); if (onViewChanged) onViewChanged (false); };
-        view3DButton.onClick = [this] { setView3D (true); if (onViewChanged) onViewChanged (true); };
+        addChildComponent (viewSwitch);
+        viewSwitch.setTooltip ("2D: the waveform and spectrum now. 3D: the last 3 seconds, newest in front");
+        viewSwitch.onChange = [this] (int i) { setView3D (i == 1); if (onViewChanged) onViewChanged (i == 1); };
         for (auto* b : { &normalizeButton, &freezeButton })
         {
             b->setColour (juce::ToggleButton::textColourId, ScopeColours::headingInk);
@@ -65,7 +120,7 @@ public:
         }
         spanBox.setWantsKeyboardFocus (false);
         for (juce::Component* c : { (juce::Component*) &spanBox, (juce::Component*) &spanLabel, (juce::Component*) &normalizeButton,
-                                    (juce::Component*) &freezeButton, (juce::Component*) &view2DButton, (juce::Component*) &view3DButton })
+                                    (juce::Component*) &freezeButton, (juce::Component*) &viewSwitch })
             c->setVisible (! compact);
 
         for (int i = 0; i < kFftSize; ++i)
@@ -85,8 +140,7 @@ public:
         }
         auto header = r.removeFromTop (30);
         header.removeFromLeft (130);  // 見出し
-        view2DButton.setBounds (header.removeFromLeft (44).reduced (0, 3));
-        view3DButton.setBounds (header.removeFromLeft (44).reduced (0, 3));
+        viewSwitch.setBounds (header.removeFromLeft (104).reduced (0, 2));
         freezeButton.setBounds (header.removeFromRight (80));
         header.removeFromRight (8);
         normalizeButton.setBounds (header.removeFromRight (100));
@@ -110,7 +164,7 @@ public:
     void setView3D (bool on)
     {
         view3D = on && ! compact;
-        (view3D ? view3DButton : view2DButton).setToggleState (true, juce::dontSendNotification);
+        viewSwitch.setSelected (view3D ? 1 : 0);
         resized();
         repaint();
     }
@@ -172,7 +226,7 @@ private:
     juce::ComboBox spanBox;
     juce::Label spanLabel;
     juce::ToggleButton normalizeButton { "Normalize" }, freezeButton { "Freeze" };
-    juce::TextButton view2DButton { "2D" }, view3DButton { "3D" };
+    ViewSwitch viewSwitch;
     bool view3D = false;
 
     // 3D の履歴（新しいものが先頭）。更新のたびに 1 枚（20 回/秒 × 60 = 3 秒）
