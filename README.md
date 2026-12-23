@@ -1,95 +1,106 @@
-# DF-8
+# Études ouvertes DF-8
 
-8ボイスのバーチャルアナログ・ポリシンセ（JUCE 9 / VST3・スタンドアロン）。
+昔のアナログ・ポリシンセの音作りを計算で再現する、8 ボイスのシンセサイザーです（Windows・VST3 / Standalone・無料・オープンソース）。
+A free and open-source eight-voice synthesizer for Windows (VST3 / Standalone) that models the sound of classic analog polysynths.
 
-## 音源の中身
-- 発振器 ×3：PolyBLEPで折り返しノイズを抑えたSaw / Pulse / Tri / Saw+Pulse（Cはサイン波も）、サブオシレーター、ノイズ、ハードシンク（AをBに同期。聞こえる高さはBが決め、サブはその1オクターブ下。同期で波形が切れるところの折り返しも抑える）
-- フィルター：Moog型の4ポール・ラダー（24/12 dB、遅延なしフィードバック＋tanh飽和、発振可）、Oberheim SEM型のステートバリアブル（LP→ノッチ→HPのモーフ、またはBP）、SEM→ラダーの直列。その前に、カットオフを別に動かせる12 dBのハイパス（レゾナンスなし）
-- リングモジュレーター（Yamaha CS型）：オシレーターA×B。和と差の周波数だけが出て、元の音程は消える。金属的な鐘・打楽器・効果音向け
-- オシレーターBの固定周波数：Key を Off にすると鍵盤を追わず、Freq（0.5 Hz〜8 kHz）で鳴る。ピッチベンド・グライド・ビブラートも受けない。リングモジュレーターでは、低い周波数でトレモロやうなり、高い周波数で鍵ごとに響きの変わる鐘になる。Poly Mod では、ボイスごとの2つめのLFOや固定周波数のFMとして使える
-- Poly Mod（Prophet型）：フィルターエンベロープとオシレーターBを、オシレーターAの周波数・パルス幅・カットオフへオーディオレートで送る
-- LFO は 2 つ。LFO 1 は音程・フィルター・パルス幅・音量（トレモロ）へ。ディレイで、押してからゆっくり効かせられる（ボイスごと）。LFO 2 は別の速さで、同じ 4 つの行き先へ
-  - どちらも Sync（1/32〜8/1、付点・3 連も。1/1 = 4 拍）でテンポに合わせられます。DAW の再生中は曲の拍にぴったり合い、止まっているときは最初の鍵を押したところから始まります。Sync を選んでいる間は Rate のつまみを薄く出します
-- アフタータッチ：鍵を押し込んで、フィルター（±5 オクターブ）・ビブラート（LFO 1 の揺れを最大 2 半音）・音量（最大 +12 dB）を動かす。鍵ごと（ポリ）とチャンネルの両方に対応。Source で、モジュレーションホイールでも効かせられる（Aftertouch / Mod Wheel / Both）。初期値はどれも 0
-- Mod のページ：上の帯の「Mod」で、Arp・FX と同じ場所に開きます。LFO 1・LFO 2・アフタータッチ・Poly Mod をまとめて出します。TOUCH の段の右上の棒は今届いているタッチの強さで、鍵盤がアフタータッチを送っているかを確かめられます
-- Vintage：ボイスごとに部品の個体差を持たせ、ピッチとカットオフをゆっくり揺らす。個体差は決まった値なので、開き直しても同じ音
-- ボイス：Poly / Unison（8ボイス重ね、デチューン・ステレオ拡がり付き）/ Mono（レガート・グライド）。鍵を押さえたまま切り替えると、押さえている音から新しいモードで続きます。Unison Detune と Stereo Spread は、鳴っている音にもすぐ効きます
-  - Poly は、実機のポリシンセのように 8 つのボイスを順番に使います。1 音ごとに、左右の位置（Stereo Spread）と個体差（Vintage）が変わります。鳴っている鍵を弾き直したときは同じボイスで鳴り、8 つとも鳴っているときは、離した鍵の余韻、いちばん古い音の順に止めて使います
-  - Poly での Stereo Spread は、低いところほどゆるやかに効きます（1 音の左右の差は、50% で最大 3.5 dB、100% で片側いっぱい）。続けて弾いた音は左右を行き来し、4 音の和音は真ん中のまわりに広がります
-  - Stack：Poly で 1 音に 2〜4 ボイスを重ねます。デチューンは Detune、左右の広がりは Spread。同時に鳴らせるのは、x2 で 4 音、x3 と x4 で 2 音です
-- 基準ピッチ：上の帯の右の「A = 440 Hz」で、A4 を 400〜480 Hz に（選ぶか、数を打ち込む）。音色ではなくプロジェクトに保存するので、音色を切り替えても変わりません。固定周波数のオシレーターB は動きません。Mini Scope の音名も合わせます
-- エフェクト：ドライブ → EQ → フェイザー → BBD風コーラス（I / II / I+II）とストリングマシン風の3相アンサンブル（Ensemble）→ ディレイ → リバーブ（Spring：バネ 2 本のモデル、Plate / Hall：8 本のディレイのフィードバック網）の順
-  - FX のページ：上の帯の「FX」で、Arp と同じ場所（つまみの上の 3 段）に開きます。上にエフェクトのつながりの図（箱のクリックで、その段を切る / 入れる。切った段は計算もしません）、その下に全部のつまみ
-  - ドライブ：Type（Soft：素直に丸める / Tube：片側だけ早く潰れて偶数次の倍音が出る / Fuzz：強く潰れて角ばる）、Amount、Tone（800 Hz を境に高い方と低い方を逆向きに ±6 dB 傾ける）。初期値は Soft・Tone 0 で前と同じ音
-  - コーラス：Mode、Rate（揺れの速さを ×0.25〜×4）、Depth（揺れの深さ 0〜200%）、Mix（0% で原音だけ、100% で揺れた音だけ）。Ensemble にも効きます。Mode が Off の間は 3 つのつまみを薄く出します
-  - EQ：Low（150 Hz の棚）・Mid（山 / 谷。周波数は 200 Hz〜8 kHz）・High（6 kHz の棚）、それぞれ ±12 dB。初期値はオフ
-  - フェイザー：Stages（4 / 6 / 8 段）、Sync（1/16〜8 小節で 1 周。テンポはディレイと同じ）または Rate、Depth、Feedback、Mix。左右で揺れを 1/4 周ずらして広がりを出します。初期値はオフ
-  - ディレイ：Mode（Ping-Pong / Stereo / Mono）、Sync（1/32〜1/1、付点・3 連も。テンポは DAW か Arp のページの Tempo。遅いテンポで 5.35 秒を超える長さは、半分にして拍に合わせます）、Hi Cut / Lo Cut（繰り返しを暗く・細く）、Wow（テープの揺れ）。Sync を選んでいる間は Time のつまみを薄く出します
-  - リバーブ：Pre-delay（響きが始まるまでの間。部屋ごとの間に足す）、Tone（響きの高い音の減り方）、Lo Cut
-  - 鳴らしながら変えてもプチッと鳴りません：つまみの値は 20 ms ほどでなめらかに移り（周波数はオクターブの刻みで）、エフェクトとハイパスの On / Off は 10 ms（ディレイ・リバーブは 30 ms）でフェードします。モジュレーションホイール・トレモロ・Pre-delay・ディレイの時間も、段がつかないように動きます。種類（Drive の Type、Stages、コーラスの Mode、ディレイの Mode、リバーブの Type）を変えると、いったん原音に下げて切り替え、戻します。ディレイの Mode・リバーブの Type を変えたときは、響きを新しく始めます。音色を切り替えたときも同じです
-  - 新しいつまみの初期値は前の固定の値なので、前からある音色の響きは変わりません
-- 内部は2倍オーバーサンプリングで、47タップのFIRで間引き。サンプルレートが変わっても同じ音になるように、中の定数を 48 kHz に合わせて直し、リバーブは 88.2 kHz 以上でも 44.1 / 48 kHz で計算します
-- アルペジエーター：上の帯の「Arp」で、Library と同じ場所（つまみの上の 3 段）にページを開きます。下の段（VOICE・OUTPUT・REVERB）と鍵盤はそのまま使えます。入れている間は「Arp」の字が赤くなります
-  - 全体：On、Mode（Up / Down / Up/Down / Played（押した順）/ Random / Chord（押さえた音を全部））、Range（1〜4 オクターブ）、Rate（1/4・1/8・1/8T・1/16・1/16T・1/32）、Latch（離しても鳴らし続け、次に押した和音で入れ替え）、Length（1〜32 拍）、Swing（裏の拍を最大で半拍遅らせる）、Tempo
-  - 32 拍の並び：拍ごとに VEL（押したベロシティにかける）・GATE（音の長さ。いちばん上は Tie で次の拍へつなぐ。Mono ならレガートとグライド）・OCT（-2〜+2 オクターブ）・STEP（鳴らす / 休み）。マウスでなぞって描き、ダブルクリックで初期値、番号のクリックでそこまでの長さに。「Reset Steps」で全部の拍を初期値に
-  - DAW が再生中なら DAW の拍に合わせ、止まっているときは DAW のテンポで、押した瞬間から刻みます。Standalone では Tempo のつまみで決めます
-  - サステインペダルは、アルペジエーターを入れている間は音を伸ばさずに、離した鍵を並びに残します
-  - 設定は音色（`.df8`）に入ります。前からある音色ファイルは、アルペジエーターが切れた状態で読みます
-- 同梱の音色261種（DAWのプログラム一覧にも Init と並んで出ます）。名前が「DF」で始まる51種は DF-8 のための音色で、最初に作った7種と、EQ・フェイザー・ドライブの Type・コーラスの Rate / Mix・ディレイの Sync や Wow などを使った29種と、オシレーターBの固定周波数を使った8種と、アフタータッチ・拍同期の LFO・LFO 2・Stack を使った7種です。そのうちタグ「Arp」の14種はアルペジエーターを入れた音色です（和音を押さえたままにすると鳴り続けます）
-- 上の帯：ランダム生成（Random）、元に戻す / やり直し（Undo / Redo。Ctrl+Z / Ctrl+Y）、Panic（鳴っている音、ペダルや Latch で残した音、ディレイとリバーブの余韻を、すぐに全部止める）
-- MIDI：ノート、ベロシティ、ピッチベンド、モジュレーションホイール（CC 1）、サステイン（CC 64）、アフタータッチ（鍵ごと・チャンネル。アルペジエーターの音には、いちばん強く押した鍵の値が効きます）。All Notes Off（CC 123）は全部の鍵を離したのと同じ（余韻は残る）、All Sound Off（CC 120）は Panic と同じ、Reset All Controllers（CC 121）はホイール・ベンド・ペダル・アフタータッチを戻します
-- DAW のバイパス：短くフェードして止め、余韻も空にします。バイパスのあいだに離した鍵やペダルも覚えているので、戻したときに鳴り続けません
-- JA / EN：つまみやボタンに重ねたときの説明と、知らせ・確認の文の言語です（settings.json の `language`。初めは OS の表示言語）。つまみ・ボタン・ページの名前は英語のままです。つまみの説明は `Source/ParamHelp.h` に日英を並べて書いています
-- About：版、ライセンス、ソースコードへのリンク、音色のフォルダー
-- Mini Keyboard：窓の下の鍵盤（C1〜C8）。上の帯のボタンで出し入れし、隠すとその分だけ窓が低くなります。隠しても PC キーボードで弾けます。並びは AD-6 と同じで、下の段（Z の列）は C4 から、上の段（Q の列）は C5 から。鍵盤の左の PC Key か ← → で 1 オクターブずつ動かせ、プロジェクトに保存します。DAW では最初は隠し、Standalone では出します（BZ-16 と同じ）。出しているかどうかはプロジェクトに保存します
-- Mini Scope：鍵盤の上の帯に、出力の波形（2 周期ぶんを止めて表示）とスペクトル（マウスを重ねるとピークの周波数と音名）を出します（AD-6・BZ-16 と同じ）。上の帯のボタンで出し入れし、隠すとその分だけ窓が低くなります。最初は出しています。出しているかどうかはプロジェクトに保存します
-- Scope のページ：上の帯の「Scope」で、つまみの 4 段と Mini Scope の帯の場所に大きな波形とスペクトルを開きます（AD-6・BZ-16 と同じ。開いている間は Mini Scope を隠します。Span・Normalize・Freeze、スペクトルにマウスを重ねるとピーク）。「3D」に切り替えると、過去 3 秒の波形とスペクトルを奥へ重ねて描き（手前が今、奥ほど古い）、音の時間的な変化が見えます。2D / 3D はプロジェクトに保存します
+**[日本語](#日本語) · [English](#english)**
 
-## 音色のライブラリー
-AD-6 と同じ作りです。
-- 音色は 1 つ 1 ファイルの `.df8`（UTF-8 の JSON）。名前・カテゴリー・タグ・メモと、全パラメーターの値（つまみに出る単位。選択式は表示名）が入ります。パラメーターが増えても古いファイルを読めます（足りない値は初期値、知らない値は無視、範囲外は範囲内に収めて、読み込みの知らせに数を出します）
-- 置き場所は `Documents\Etudes ouvertes\DF-8\Voices`。その直下のフォルダー 1 つがバンク 1 つです。Library の「Change Folder」で別のフォルダーも選べます（`%APPDATA%\Etudes ouvertes\DF-8\settings.json` に覚えます）
-- 上の帯：音色名（クリックで Library のページ）、Open / Save / Save As / Init、Undo / Redo。音色名の「*」は、読み込み・保存のあとに編集したしるしです。編集中に別の音色を開こうとすると、保存するか確かめます
-- Library のページ：バンク・音色の一覧（並べ替え）・検索・カテゴリーとタグでの絞り込み。クリックか上下キーで読み込みます。下の段（VOICE・OUTPUT・REVERB）と鍵盤はそのまま使えます
-- Organize：2 列でバンクの間を移動・コピー、カテゴリーやタグをまとめて設定、ごみ箱へ削除、バンクの作成・名前変更・削除、タグの候補（`tags.json`）の管理
-- 同梱の音色はリポジトリの `Voices/Factory` にあり、プラグインに埋め込みます。起動時に `Voices\Factory` へ書き出し、更新で版が変わった音色だけ上書きします（消した音色は戻しません）。名前を変えた音色は、前の名前のファイルに手を加えていなければ新しい名前に置き換えます。Factory の音色を直したら、別のバンクに保存してください
-- DAW のプロジェクトには、値のほか音色名とファイルの場所、「*」の状態も保存します（開くときに `.df8` は読み直しません）
+<p align="center"><img src="docs/manual/images/main.png" width="720" alt="DF-8"></p>
 
-## ビルド（Windows）
-構成は AD-6・BZ-16 と同じです。JUCE 9.0.6 は `external/JUCE` にサブモジュールとして入っています。
+<p align="center"><a href="https://github.com/etudesouvertes/DF-8/releases/latest"><b>ダウンロード / Download</b></a></p>
 
-```powershell
-git submodule update --init
-cmake -S . -B build -G "Visual Studio 18 2026" -A x64
-cmake --build build --config Release --target DF8_VST3 DF8_Standalone DF8EngineTest DF8LibraryTest
-```
+---
 
-`cmake` が見つからないときは、スタートメニューの「Developer PowerShell for VS 2026」から実行します。
+## 日本語
 
-成果物は `build/DF8_artefacts/Release/VST3/DF-8.vst3` と `build/DF8_artefacts/Release/Standalone/DF-8.exe` です。
-インストールするときは、管理者の PowerShell で `scripts/install_vst3.ps1` を実行します（`VST3\Etudes ouvertes` に写します）。
+### できること
+- 3 つのオシレーター、サブオシレーター、ノイズ、ハードシンク、リングモジュレーター。
+- **3 つの系統のフィルター:** Moog 風のラダー、Oberheim SEM 風のマルチモード、その 2 つの直列。
+- **変調:** Prophet 風の Poly Mod、テンポに合う 2 つの LFO、アフタータッチ（鍵ごと・チャンネル）。
+- **アナログの揺らぎ:** Vintage つまみで、ボイスごとの部品の個体差と、ゆっくりした音程の揺れを加えます。
+- Poly / Unison / Mono の 3 つのモードと、Poly で 1 音に 2〜4 ボイスを重ねる Stack。
+- 最大 32 ステップのアルペジエーター。強さ・長さ・オクターブ・休みをステップごとに描けます。
+- エフェクト（ドライブ、EQ、フェイザー、コーラス、ディレイ、リバーブ）。
+- 音色をバンク・カテゴリー・タグで整理する Library。同梱の音色は 261 種類。
+- 波形とスペクトルの表示（2D / 3D）、画面の鍵盤と PC キーボードでの演奏。
+- つまみの説明と案内は、日本語と英語で切り替えられます。
 
-## テスト
-`build/Release/DF8EngineTest.exe` は、どのフィルターモデルとボイスモードでも NaN やクリップが出ないことを確かめ、処理速度も測ります。ディレイ（Mode・Sync・Hi Cut / Lo Cut・Wow）、リバーブ（Pre-delay・Tone・Lo Cut）、EQ、フェイザー、エフェクトを切ったときも確かめます。アルペジエーターの音の順番・拍の時刻・長さ・休み・Tie・Latch・DAW の拍への合わせ方・Swing も確かめます。使っているうちに起きる場面（長い時間鳴らしたあとのリバーブ、鍵を押さえたままの Voice Mode の切り替え、Poly でボイスを使う順番と左右の釣り合い、ペダル、Panic、シンクの折り返し、サンプルレートごとの音の違い、つまみやペダルでのプチッという音）と、固定周波数のオシレーターB（鍵やベンドで音程が動かないこと、リングモジュレーターの和と差の周波数）、LFO の拍同期、アフタータッチ、Stack、基準ピッチも確かめます（JUCE を使いません）。
+### 動く環境
+- Windows 10 / 11（64 ビット）
+- VST3 プラグインを使える DAW（Reaper、Ableton Live、Cubase、FL Studio、Bitwig など）。DAW がなくても、Standalone 版で鳴らせます。
 
-`build/Release/DF8LibraryTest.exe` は、音色のライブラリーを確かめます（ファイル形式、保存と読み込み、DAW でつまみの値を文字で打ち込んだときの読み方、「*」、元に戻す、DAW の状態、DAW からの指示（バイパス、CC 120・121・123、余韻の長さ）と Panic、一覧・絞り込み・整理、同梱の音色の書き出し、画面の確認と保存の流れ、Scope・Arp・FX のページ）。作業フォルダー（`DF8LibraryTest.exe out` のように渡す。省略すると一時フォルダー）だけを使い、本物の `Documents` と `settings.json` には書き込みません。画面の図（PNG）も作業フォルダーに書き出します。全部通れば終了コード 0 です。
+Mac には対応していません。
 
-## 紹介動画
-`python tools/make_promo.py <出力フォルダー>` で、紹介動画（`DF-8_intro.mp4`、約 3 分 40 秒）を作ります。中身は、系統ごとの音色めぐり、Scope ページ、音を作る場面（裸のノコギリ波からベース、パルス波からパッド。矢印がつまみを回します）、Arp ページで並びを描く場面、アルペジエーターの音色、機能の一覧です。始めと終わりは AD-6・BZ-16 と同じ Études ouvertes のマークと製品名で、マークの青い点に合わせてサウンドロゴ（8 声を重ねた A4。音色は `tools/promo/Sound Logo.df8`）が鳴ります。台本どおりに本物の音源と画面で鳴らし（`DF8PromoRender`、BZ-16 の台本と同じ考え方）、ffmpeg で MP4 にまとめます。コマは分けて同時に描きます（`--jobs`）。`--audio` を付けると音だけを書き出します（音量の確認用）。先に `DF8PromoRender` をビルドし、ffmpeg は `--ffmpeg`・環境変数 `FFMPEG`・imageio-ffmpeg・PATH の順に探します
+### 入れ方
+1. [配布ページ](https://github.com/etudesouvertes/DF-8/releases/latest)から `DF-8-<版>-win64-setup.exe` を落とします。
+2. DAW を閉じてから開き、画面の案内に沿って進めます。VST3 プラグインと Standalone 版の、片方だけを入れることもできます。
+3. DAW を起動して、プラグインを探し直します。インストゥルメント（音源）の扱いで、「Etudes ouvertes」の「DF-8」として表示されます。
 
-## ユーザーマニュアル
-本文は [docs/manual/manual.ja.md](docs/manual/manual.ja.md)（日本語）と [docs/manual/manual.en.md](docs/manual/manual.en.md)（英語）です。`python tools/build_manual.py` で、図も入った 1 つの HTML を言語ごとに `build/manual` へ作ります。pandoc が必要で、環境変数 `PANDOC`・PATH の順に探します。
+コード署名をしていないため、「Windows によって PC が保護されました」と出ることがあります。配布ページから落としたファイルであれば、「詳細情報」→「実行」で開けます。
+手で入れたい方には、zip もあります。入れ方は、中の README.txt をご覧ください。
 
-図と、付録のつまみの一覧（`params.tsv`）は、本物の画面と音源から作ります。画面やつまみを変えたら、`DF8ManualShots` をビルドして `DF8ManualShots <空の音色フォルダー> docs/manual` で作り直します。Save As の図には音色フォルダーの場所が写るので、個人名の入らない場所を渡します。
+### 使い方
+同梱のマニュアル（HTML、日本語と英語）をご覧ください。インストーラーで入れたときは、スタートメニューの「Etudes ouvertes」から開けます。画面のつまみにマウスを重ねても、説明が出ます。
 
-## 配布物
-`powershell -ExecutionPolicy Bypass -File scripts\package.ps1` で、インストーラー（`dist/DF-8-<版>-win64-setup.exe`）と zip（`dist/DF-8-<版>-win64.zip`）を作ります。版は `CMakeLists.txt` の `project(DF8 VERSION ...)` から取ります。pandoc と、Inno Setup 6（`winget install JRSoftware.InnoSetup`）が必要です。
+### 不具合の報告と質問
+[Issues](https://github.com/etudesouvertes/DF-8/issues) にお願いします（GitHub のアカウントが要ります）。日本語でも英語でも構いません。個別のご質問への回答や、修正の時期はお約束できません。
 
-- インストーラーの中身は [Packaging/DF-8.iss](Packaging/DF-8.iss)、利用者向けの説明は [Packaging/README.txt](Packaging/README.txt) です
-- Visual C++ のランタイムは中に組み込みます（別に入れなくても動きます）
-- 公開の前に、[docs/release-checklist.md](docs/release-checklist.md) を確かめます
+### ソースからのビルド
+[開発メモ](docs/development.md)に、ビルドの手順、音源の作り、テストをまとめています。
 
-## ライセンス
-DF-8 は [GNU Affero General Public License v3](LICENSE)（AGPLv3）で公開するフリーソフトウェアです。無料で使え、改変・再配布もできます。改変したものを配るときは、同じ AGPLv3 でソースも公開してください。DF-8 で作った音や音色は、ご自由にお使いください。
+### ライセンス
+DF-8 は [GNU Affero General Public License v3](LICENSE)（AGPLv3）で公開しているフリーソフトウェアです。無料で使え、改変・再配布もできます。改変したものを配るときは、同じ AGPLv3 でソースも公開してください。DF-8 で作った音や音色ファイルは、ご自由にお使いください。
+
 Études ouvertes のロゴ（[Resources/Icons](Resources/Icons/README.md)）は AGPLv3 の対象外です（© 2026 Études ouvertes. All rights reserved）。改変版を配るときは、ロゴを外すか差し替えてください。
-使っている部品（JUCE・VST3 SDK など）のライセンスは [Packaging/THIRD-PARTY.txt](Packaging/THIRD-PARTY.txt) にあります。部品やその版を変えたら `scripts/make_third_party.ps1` で作り直します。
+
+使っている部品（JUCE、VST3 SDK など）のライセンスは [THIRD-PARTY.txt](Packaging/THIRD-PARTY.txt) にあります。
+
+Moog、Oberheim、Prophet などの名前は、音の系統を説明するために使っています。各社の商標であり、DF-8 は各社と関係ありません。
+
+---
+
+## English
+
+### What it does
+- Three oscillators, sub oscillator, noise, hard sync and ring modulator.
+- **Three kinds of filter:** a Moog-style ladder, an Oberheim SEM-style multimode, or both in series.
+- **Modulation:** Prophet-style Poly Mod, two LFOs with tempo sync, and aftertouch (per key or channel).
+- **Analog drift:** the Vintage knob gives each voice its own small errors, and lets the pitch wander slowly.
+- Poly, Unison and Mono modes, plus Stack, which layers 2 to 4 voices on each note in Poly.
+- An arpeggiator with up to 32 steps. Draw the velocity, gate, octave and rests for each step.
+- Effects: drive, EQ, phaser, chorus, delay and reverb.
+- A Library that organizes voices by bank, category and tag. 261 bundled voices.
+- Waveform and spectrum display (2D / 3D); play with the on-screen keyboard or your computer keyboard.
+- Knob help and messages in English or Japanese.
+
+### Requirements
+- Windows 10 / 11 (64-bit)
+- A DAW that hosts VST3 plug-ins (Reaper, Ableton Live, Cubase, FL Studio, Bitwig, etc.). Without a DAW, you can play the Standalone version.
+
+There is no Mac version.
+
+### Installation
+1. Download `DF-8-<version>-win64-setup.exe` from the [releases page](https://github.com/etudesouvertes/DF-8/releases/latest).
+2. Close your DAW, open the file and follow the steps. You can install only the VST3 plug-in or only the Standalone version.
+3. Start your DAW and let it rescan plug-ins. DF-8 appears as an instrument: "DF-8" by "Etudes ouvertes".
+
+DF-8 is not code-signed, so Windows may say "Windows protected your PC". If you downloaded the file from the releases page, click "More info" → "Run anyway".
+If you prefer to copy the files yourself, there is also a zip. The README.txt inside explains how.
+
+### How to use
+See the included manual (HTML, English and Japanese). If you used the installer, it is in the Start menu under "Etudes ouvertes". You can also hover over any knob to see what it does.
+
+### Bug reports and questions
+Please use [Issues](https://github.com/etudesouvertes/DF-8/issues) (you need a GitHub account), in English or Japanese. Individual replies and the timing of fixes cannot be promised.
+
+### Building from source
+The [development notes](docs/development.md) (in Japanese) cover the build steps, the engine and the tests.
+
+### License
+DF-8 is free software under the [GNU Affero General Public License v3](LICENSE) (AGPLv3). You may use it free of charge, change it and pass it on. If you distribute a changed version, publish its source code under the same AGPLv3. Sounds and voice files you make with DF-8 are yours to use freely.
+
+The Études ouvertes logo ([Resources/Icons](Resources/Icons/README.md)) is not covered by the AGPLv3 (© 2026 Études ouvertes. All rights reserved). Remove or replace it if you distribute a changed version.
+
+Licenses of the components used (JUCE, VST3 SDK, etc.) are in [THIRD-PARTY.txt](Packaging/THIRD-PARTY.txt).
+
+Names such as Moog, Oberheim and Prophet are used only to describe families of sound. They are trademarks of their owners, who are not connected with DF-8.
