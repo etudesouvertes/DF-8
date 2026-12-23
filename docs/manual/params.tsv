@@ -1,0 +1,117 @@
+Osc A Wave	Saw / Pulse / Tri / Saw+Pulse	Saw
+Osc A Octave	32' / 16' / 8' / 4' / 2'	8'
+Osc A PW	5% – 95%	50%
+Osc A Level	0% – 100%	80%
+Sub Level	0% – 100%	0%
+Osc B Wave	Saw / Pulse / Tri / Saw+Pulse	Saw
+Osc B Octave	32' / 16' / 8' / 4' / 2'	8'
+Osc B Semi	-12 st – +12 st	0 st
+Osc B Fine	-50 ct – +50 ct	+7 ct
+Osc B PW	5% – 95%	50%
+Osc B Level	0% – 100%	60%
+Sync A to B	Off / On	Off
+Osc C Wave	Saw / Pulse / Tri / Sine	Saw
+Osc C Octave	32' / 16' / 8' / 4' / 2'	16'
+Osc C Fine	-50 ct – +50 ct	-5 ct
+Osc C Level	0% – 100%	0%
+Ring Mod	0% – 100%	0%
+Noise	0% – 100%	0%
+Filter Model	Ladder 24 / Ladder 12 / SEM / SEM>Ladder	Ladder 24
+SEM Output	Morph / Band	Morph
+Cutoff	20 Hz – 20.0 kHz	1.4 kHz
+Resonance	0% – 100%	20%
+Filter Drive	0% – 100%	30%
+Filter Env Amt	-100 – +100	+40
+Key Track	0% – 100%	50%
+Filter Velocity	0% – 100%	30%
+SEM Morph	LP – HP	LP
+HPF Cutoff	off – 4.0 kHz	off
+Filter Attack	1 ms – 10.00 s	3 ms
+Filter Decay	5 ms – 10.00 s	450 ms
+Filter Sustain	0% – 100%	30%
+Filter Release	5 ms – 10.00 s	400 ms
+Amp Attack	1 ms – 10.00 s	3 ms
+Amp Decay	5 ms – 10.00 s	500 ms
+Amp Sustain	0% – 100%	80%
+Amp Release	5 ms – 10.00 s	350 ms
+Amp Velocity	0% – 100%	50%
+PolyMod Filt Env	-100 – +100	0
+PolyMod Osc B	0% – 100%	0%
+PolyMod > Freq A	Off / On	Off
+PolyMod > PW A	Off / On	Off
+PolyMod > Filter	Off / On	Off
+LFO Wave	Tri / Sine / Saw / Square / S&H	Tri
+LFO Depth By	Always / Mod Wheel	Always
+LFO Rate	0.05 Hz – 30 Hz	5.00 Hz
+LFO > Pitch	0% – 100%	0%
+LFO > Filter	0% – 100%	0%
+LFO > PW	0% – 100%	0%
+LFO Delay	off – 5.00 s	off
+LFO > Amp	0% – 100%	0%
+Voice Mode	Poly / Unison / Mono	Poly
+Unison Detune	0% – 100%	30%
+Glide	off – 1.50 s	off
+Vintage	0% – 100%	35%
+Stereo Spread	0% – 100%	50%
+Bend Range	1 st – 12 st	2 st
+Chorus	Off / I / II / I+II / Ensemble	Off
+Output Drive	0% – 100%	10%
+Delay Time	20 ms – 1.50 s	350 ms
+Delay Feedback	0% – 95%	35%
+Delay Mix	0% – 100%	0%
+Reverb Type	Spring / Plate / Hall	Plate
+Reverb Decay	300 ms – 10.00 s	2.00 s
+Reverb Mix	0% – 100%	0%
+Volume	0% – 100%	70%
+Delay Mode	Ping-Pong / Stereo / Mono	Ping-Pong
+Delay Sync	Off / 1/32 / 1/16T / 1/16 / 1/16D / 1/8T / 1/8 / 1/8D / 1/4T / 1/4 / 1/4D / 1/2T / 1/2 / 1/2D / 1/1	Off
+Delay Hi Cut	500 Hz – 16.0 kHz	3.3 kHz
+Delay Lo Cut	off – 2.0 kHz	off
+Delay Wow	0% – 100%	0%
+Reverb Pre-delay	off – 250 ms	off
+Reverb Tone	-100 – +100	0
+Reverb Lo Cut	off – 1.0 kHz	off
+Drive On	Off / On	On
+Chorus On	Off / On	On
+Delay On	Off / On	On
+Reverb On	Off / On	On
+EQ Low	-12.0 dB – +12.0 dB	0.0 dB
+EQ Mid	-12.0 dB – +12.0 dB	0.0 dB
+EQ Mid Freq	200 Hz – 8.0 kHz	1.0 kHz
+EQ High	-12.0 dB – +12.0 dB	0.0 dB
+Phaser Stages	4 Stage / 6 Stage / 8 Stage	4 Stage
+Phaser Sync	Off / 1/16 / 1/8 / 1/4 / 1/2 / 1/1 / 2/1 / 4/1 / 8/1	Off
+Phaser Rate	0.05 Hz – 10 Hz	0.50 Hz
+Phaser Depth	0% – 100%	70%
+Phaser Feedback	0% – 90%	30%
+Phaser Mix	0% – 100%	50%
+EQ On	Off / On	Off
+Phaser On	Off / On	Off
+Drive Type	Soft / Tube / Fuzz	Soft
+Drive Tone	-100 – +100	0
+Chorus Rate	×0.25 – ×4.00	×1.00
+Chorus Depth	0% – 200%	100%
+Chorus Mix	0% – 100%	50%
+Osc B Key	Off / On	On
+Osc B Freq	0.50 Hz – 8.0 kHz	220 Hz
+LFO Sync	Off / 1/32 / 1/16T / 1/16 / 1/8T / 1/8 / 1/8D / 1/4T / 1/4 / 1/4D / 1/2 / 1/1 / 2/1 / 4/1 / 8/1	Off
+LFO 2 Wave	Tri / Sine / Saw / Square / S&H	Tri
+LFO 2 Sync	Off / 1/32 / 1/16T / 1/16 / 1/8T / 1/8 / 1/8D / 1/4T / 1/4 / 1/4D / 1/2 / 1/1 / 2/1 / 4/1 / 8/1	Off
+LFO 2 Rate	0.05 Hz – 30 Hz	0.50 Hz
+LFO 2 > Pitch	0% – 100%	0%
+LFO 2 > Filter	0% – 100%	0%
+LFO 2 > PW	0% – 100%	0%
+LFO 2 > Amp	0% – 100%	0%
+Touch Source	Aftertouch / Mod Wheel / Both	Aftertouch
+Touch > Filter	-100 – +100	0
+Touch > Vibrato	0% – 100%	0%
+Touch > Level	0% – 100%	0%
+Poly Stack	Off / x2 / x3 / x4	Off
+Arp On	Off / On	Off
+Arp Mode	Up / Down / Up/Down / Played / Random / Chord	Up
+Arp Octaves	1 Oct / 2 Oct / 3 Oct / 4 Oct	1 Oct
+Arp Rate	1/4 / 1/8 / 1/8T / 1/16 / 1/16T / 1/32	1/16
+Arp Length	1 steps – 32 steps	16 steps
+Arp Swing	0% – 100%	0%
+Arp Latch	Off / On	Off
+Tempo	40 BPM – 240 BPM	120 BPM

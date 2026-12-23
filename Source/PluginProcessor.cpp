@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "FactoryVoices.h"
+#include "Lang.h"
 
 using PD = ParamDef;
 
@@ -664,11 +665,11 @@ bool DF8Processor::saveVoice (const juce::File& file, const VoiceFile::Info& inf
     if (! file.getParentDirectory().createDirectory()
         || ! file.replaceWithText (VoiceFile::toJson (*this, info, JucePlugin_VersionString), false, false, "\n"))
     {
-        message = "Could not save: " + file.getFullPathName();
+        message = Lang::tr ("保存できませんでした: ", "Could not save: ") + file.getFullPathName();
         return false;
     }
     setCurrentVoice (info, file, false);
-    message = "Saved: " + file.getFileName();
+    message = Lang::tr ("保存しました: ", "Saved: ") + file.getFileName();
     return true;
 }
 
@@ -693,23 +694,23 @@ bool DF8Processor::loadVoice (const juce::File& file, juce::String& message)
     juce::String error;
     if (! file.existsAsFile() || ! VoiceFile::parse (file.loadFileAsString(), *this, parsed, error))
     {
-        message = file.getFileName() + ": " + (error.isEmpty() ? juce::String ("Could not read") : error);
+        message = file.getFileName() + ": " + (error.isEmpty() ? Lang::tr ("読み込めませんでした", "Could not read") : error);
         return false;
     }
     if (parsed.info.name.isEmpty())
         parsed.info.name = file.getFileNameWithoutExtension();
     applyParsedVoice (parsed, file);
 
-    message = "Loaded: " + file.getFileName();
+    message = Lang::tr ("読み込みました: ", "Loaded: ") + file.getFileName();
     juce::StringArray notes;
     if (parsed.newerVersion)
-        notes.add ("newer file format");
+        notes.add (Lang::tr ("新しい版の形式", "newer file format"));
     if (parsed.missing > 0)
-        notes.add (juce::String (parsed.missing) + " missing value(s) set to default");
+        notes.add (juce::String (parsed.missing) + Lang::tr (" 個の無い値は初期値", " missing value(s) set to default"));
     if (parsed.invalid > 0)
-        notes.add (juce::String (parsed.invalid) + " unreadable value(s) set to default");
+        notes.add (juce::String (parsed.invalid) + Lang::tr (" 個の読めない値は初期値", " unreadable value(s) set to default"));
     if (parsed.unknown > 0)
-        notes.add (juce::String (parsed.unknown) + " unknown value(s) ignored");
+        notes.add (juce::String (parsed.unknown) + Lang::tr (" 個の知らない値は無視", " unknown value(s) ignored"));
     if (! notes.isEmpty())
         message << " (" << notes.joinIntoString (", ") << ")";
     return true;
@@ -813,6 +814,7 @@ void DF8Processor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("voiceModified", isVoiceModified(), nullptr);
     state.setProperty ("factoryProgram", currentProgram.load(), nullptr);
     state.setProperty ("miniKeyboard", miniKeyboardShown.load(), nullptr);
+    state.setProperty ("pcKeyOctave", pcKeyOctave.load(), nullptr);
     state.setProperty ("miniScope", miniScopeShown.load(), nullptr);
     state.setProperty ("scope3D", scope3D.load(), nullptr);
     state.setProperty ("tuning", getTuning(), nullptr);
@@ -834,6 +836,7 @@ void DF8Processor::setStateInformation (const void* data, int sizeInBytes)
             if (vt.hasProperty ("uiScale"))
                 uiScale = (float) vt.getProperty ("uiScale");
             miniKeyboardShown = (bool) vt.getProperty ("miniKeyboard", defaultMiniKeyboardShown());
+            pcKeyOctave = juce::jlimit (2, 8, (int) vt.getProperty ("pcKeyOctave", 5));
             miniScopeShown = (bool) vt.getProperty ("miniScope", true);
             scope3D = (bool) vt.getProperty ("scope3D", false);
             tuning = juce::jlimit (kMinTuning, kMaxTuning, (float) vt.getProperty ("tuning", 440.0f));
@@ -861,7 +864,7 @@ void DF8Processor::setStateInformation (const void* data, int sizeInBytes)
                 info.name = juce::isPositiveAndBelow (old, (int) std::size (oldPresets)) ? oldPresets[old] : "Init";
             }
 
-            for (auto key : { "program", "uiScale", "voiceInfo", "voiceFile", "voiceModified", "factoryProgram", "miniKeyboard", "miniScope", "scope3D", "tuning" })
+            for (auto key : { "program", "uiScale", "voiceInfo", "voiceFile", "voiceModified", "factoryProgram", "miniKeyboard", "pcKeyOctave", "miniScope", "scope3D", "tuning" })
                 vt.removeProperty (key, nullptr);
             // 前の版の状態に無いパラメーター（あとから足したもの）は初期値に。
             // 書いておかないと replaceState は今の値をそのまま残す

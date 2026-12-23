@@ -773,6 +773,103 @@ void editorTest (const juce::File& root)
     }
     ed.setLibraryShown (true);
     check ("Opening Library closes the Mod page", ! ed.isModShown() && ! p.modShown.load());
+    // PC キーボード: 2 つの段の全部のキーが鳴り、同じ音の 2 つのキーは両方離すまで鳴り続ける
+    {
+        auto& kb = ed.getKeyboard();
+        juce::String down;
+        const auto real = kb.isKeyDown;
+        kb.isKeyDown = [&down] (juce::juce_wchar c) { return down.containsChar (c); };
+        auto press = [&] (const char* keys) { down = keys; kb.keyStateChanged (true); };
+        auto sounding = [&p]
+        {
+            juce::StringArray s;
+            for (int n = 0; n < 128; ++n) if (p.keyboardState.isNoteOn (1, n)) s.add (juce::String (n));
+            return s.joinIntoString (",");
+        };
+        ed.setPcKeyOctave (5);
+        juce::String wrong;
+        for (auto [row, first] : { std::pair<const char*, int> { "zsxdcvgbhnjm,l.;/", 60 }, { "q2w3er5t6y7ui9o0p", 72 } })
+            for (int i = 0; row[i] != 0; ++i)
+            {
+                const char one[] { row[i], 0 };
+                press (one);
+                if (sounding() != juce::String (first + i)) wrong << one << "=" << sounding() << " ";
+                press ("");
+            }
+        check ("PC keyboard: every key of both rows plays (Z = C4, Q = C5)", wrong.isEmpty() && sounding().isEmpty(), wrong);
+        press (",q"); const bool both = sounding() == "72";
+        press ("q");  const bool one = sounding() == "72";
+        press ("");
+        check ("PC keyboard: a note shared by two keys sounds until both are up", both && one && sounding().isEmpty());
+        ed.setMiniKeyboardShown (true);
+        press ("z");
+        ed.keyPressed (juce::KeyPress (juce::KeyPress::leftKey));
+        check ("PC keyboard: Left moves an octave down and stops the held note", p.pcKeyOctave.load() == 4 && sounding().isEmpty(), sounding());
+        press (""); press ("z");
+        check ("PC keyboard: Z plays C3 after that", sounding() == "48", sounding());
+        press ("");
+        for (int i = 0; i < 12; ++i) ed.keyPressed (juce::KeyPress (juce::KeyPress::rightKey));
+        check ("PC keyboard: the octave stops at the top", p.pcKeyOctave.load() == 8, juce::String (p.pcKeyOctave.load()));
+        juce::MemoryBlock state;
+        p.getStateInformation (state);
+        ed.setPcKeyOctave (5);
+        p.setStateInformation (state.getData(), (int) state.getSize());
+        ed.refreshForTool();
+        check ("PC keyboard: the octave is saved with the project", ed.getKeyboard().getPcOctave() == 8);
+        ed.setPcKeyOctave (5);
+        check ("PC keyboard: Ctrl+Z is left to Undo", ! kb.keyPressed (juce::KeyPress ('z', juce::ModifierKeys::commandModifier, 0)) && kb.keyPressed (juce::KeyPress ('z')));
+        kb.isKeyDown = real;
+    }
+    // 言語: 全部のつまみに日英の説明があり、切り替えると画面の文言が変わる
+    {
+        juce::String missing;
+        for (int i = 0; i < pid::arpStep; ++i)
+        {
+            Lang::set (Lang::Id::ja, false); const auto ja = ParamHelp::description (i);
+            Lang::set (Lang::Id::en, false); const auto en = ParamHelp::description (i);
+            if (ja.isEmpty() || en.isEmpty() || ja == en) missing << paramDefs()[(size_t) i].name << " ";
+        }
+        check ("Every knob has help in Japanese and English", missing.isEmpty(), missing);
+        const auto tuneTip = ed.getTuneBox().getTooltip();
+        Lang::set (Lang::Id::ja, false);
+        ed.refreshForTool();
+        check ("Switching to Japanese changes the tooltips", ed.getTuneBox().getTooltip() != tuneTip && ed.getTuneBox().getTooltip().contains (juce::String::fromUTF8 ("基準")));
+        {
+            // 説明の絵（つまみ・選択肢・ボタン）
+            juce::Image img (juce::Image::ARGB, 450, 300, true, juce::SoftwareImageType());
+            {
+            juce::Graphics g (img);
+            g.fillAll (juce::Colours::lightgrey);
+            int y = 6;
+            for (const auto& tip : { ParamHelp::text (pid::fenv), ParamHelp::text (pid::ft), ParamHelp::text (pid::tcf), ed.getTuneBox().getTooltip() })
+            {
+                const auto b = ed.getLookAndFeel().getTooltipBounds (tip, {}, { 0, 0, 900, 900 });
+                juce::Graphics::ScopedSaveState save (g);
+                g.setOrigin (10, y);
+                ed.getLookAndFeel().drawTooltip (g, tip, b.getWidth(), b.getHeight());
+                y += b.getHeight() + 8;
+            }
+            }
+            juce::FileOutputStream os (shotFolder.getChildFile ("ja_tooltips.png"));
+            juce::PNGImageFormat().writeImageToStream (img, os);
+        }
+        ed.setLibraryShown (true); shot (ed, "ja_library");
+        ed.getLibrary().showConfirm ("Big Brass"); shot (ed, "ja_confirm"); ed.getLibrary().hideConfirm();
+        ed.getLibrary().setOrganizing (true); shot (ed, "ja_organizer"); ed.getLibrary().setOrganizing (false);
+        ed.setArpShown (true); shot (ed, "ja_arp");
+        ed.setFxShown (true); shot (ed, "ja_fx");
+        ed.saveVoiceAs(); shot (ed, "ja_save_as"); ed.getSaveDialog().cancel();
+        auto& about = ed.getAboutDialog();
+        about.open(); shot (ed, "ja_about");
+        Lang::set (Lang::Id::en, false);
+        ed.refreshForTool();
+        shot (ed, "about");
+        check ("About shows the logo and the version", about.hasLogo() && about.versionText().contains (JucePlugin_VersionString), about.versionText());
+        ed.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey));
+        check ("Esc closes About, and the tooltips are English again", ! about.isVisible() && ed.getTuneBox().getTooltip() == tuneTip);
+        ed.setModShown (true);
+    }
+    ed.setLibraryShown (true);
     // 基準ピッチ: 選ぶ・打ち込む・読めない字
     {
         auto& box = ed.getTuneBox();
@@ -1264,6 +1361,7 @@ int main (int argc, char** argv)
 {
     std::cout << std::unitbuf;  // 途中で落ちても、そこまでの結果が残るように
     juce::ScopedJuceInitialiser_GUI juceInit;
+    Lang::set (Lang::Id::en, false);  // 画面は英語で（OS の言語に左右されないように）
     FactoryVoices::autoInstallEnabled() = false;  // 画面を作っても本物の Voices に書き出さない
     const auto work = argc > 1 ? juce::File::getCurrentWorkingDirectory().getChildFile (argv[1])
                                : juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("DF8LibraryTest");

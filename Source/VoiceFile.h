@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "AppSettings.h"
+#include "Lang.h"
 #include <functional>
 #include <utility>
 #include <vector>
@@ -276,12 +277,12 @@ inline bool parse (const juce::String& text, juce::AudioProcessor& proc, Parsed&
     juce::var root;
     if (const auto r = juce::JSON::parse (text, root); r.failed() || ! root.isObject())
     {
-        error = "Not readable as JSON";
+        error = Lang::tr ("JSON として読めません", "Not readable as JSON");
         return false;
     }
     if (root.getProperty ("format", "").toString() != kFormat)
     {
-        error = "Not a DF-8 voice file";
+        error = Lang::tr ("DF-8 の音色ファイルではありません", "Not a DF-8 voice file");
         return false;
     }
     out.newerVersion = (int) root.getProperty ("version", 0) > kVersion;
@@ -291,7 +292,7 @@ inline bool parse (const juce::String& text, juce::AudioProcessor& proc, Parsed&
     auto* obj = params.getDynamicObject();
     if (obj == nullptr)
     {
-        error = "No parameters";
+        error = Lang::tr ("つまみの値がありません", "No parameters");
         return false;
     }
 

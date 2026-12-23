@@ -4,6 +4,7 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_dsp/juce_dsp.h>
 #include "AudioTap.h"
+#include "Lang.h"
 #include <deque>
 #include <functional>
 
@@ -53,7 +54,7 @@ public:
                 g.setColour (juce::Colour (0xffa9b0b8));
                 g.drawRoundedRectangle (thumb, 4.5f, 1.0f);
             }
-            const auto font = juce::Font (juce::FontOptions (13.0f, on ? juce::Font::bold : juce::Font::plain));
+            const auto font = juce::Font (uiFont (13.0f, on ? juce::Font::bold : juce::Font::plain));
             const juce::String label = i == 0 ? "2D" : "3D";
             const float textW = juce::GlyphArrangement::getStringWidth (font, label);
             const float dot = 6.0f, gap = 5.0f;
@@ -109,7 +110,7 @@ public:
         addChildComponent (normalizeButton);
         addChildComponent (freezeButton);
         addChildComponent (viewSwitch);
-        viewSwitch.setTooltip ("2D: the waveform and spectrum now. 3D: the last 3 seconds, newest in front");
+        applyLanguage();
         viewSwitch.onChange = [this] (int i) { setView3D (i == 1); if (onViewChanged) onViewChanged (i == 1); };
         for (auto* b : { &normalizeButton, &freezeButton })
         {
@@ -188,11 +189,17 @@ public:
             stopTimer();
     }
 
+    void applyLanguage()
+    {
+        viewSwitch.setTooltip (Lang::tr ("2D: 今の波形とスペクトル。3D: 過去 3 秒（手前が今）", "2D: the waveform and spectrum now. 3D: the last 3 seconds, newest in front"));
+        repaint();
+    }
+
     void paint (juce::Graphics& g) override
     {
         using namespace ScopeColours;
         g.setColour (heading);
-        g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+        g.setFont (uiFont (12.0f, juce::Font::bold));
         if (! compact)
             g.drawText ("OUTPUT SCOPE", getLocalBounds().removeFromTop (30).withTrimmedLeft (4), juce::Justification::centredLeft);
         if (view3D)
@@ -461,7 +468,7 @@ private:
             g.strokePath (p, juce::PathStrokeType (1.5f));
         }
 
-        g.setFont (juce::FontOptions (12.0f));
+        g.setFont (uiFont (12.0f));
         auto head = r.reduced (12.0f, 4.0f).removeFromTop (20.0f);
         g.setColour (text);
         g.drawText ("WAVEFORM", head, juce::Justification::centredLeft);
@@ -512,7 +519,7 @@ private:
         const auto plot = specPlot();
 
         // 目盛り
-        g.setFont (juce::FontOptions (10.0f));
+        g.setFont (uiFont (10.0f));
         for (float db = kDbTop; db >= kDbFloor; db -= (compact ? 24.0f : 12.0f))
         {
             const float y = dbToY (db, plot);
@@ -569,7 +576,7 @@ private:
         g.setColour (modulator);
         g.strokePath (line, juce::PathStrokeType (1.4f));
 
-        g.setFont (juce::FontOptions (12.0f));
+        g.setFont (uiFont (12.0f));
         auto head = r.reduced (12.0f, 4.0f).removeFromTop (20.0f);
         g.setColour (text);
         g.drawText ("SPECTRUM", head, juce::Justification::centredLeft);
@@ -609,7 +616,8 @@ private:
         else
         {
             g.setColour (textDim);
-            g.drawText ("Hover to show the peak frequency", head, juce::Justification::centredRight);
+            g.setFont (sentenceFont (12.0f));
+            g.drawText (Lang::tr ("マウスを重ねると、近くの山の周波数を表示", "Hover to show the peak frequency"), head, juce::Justification::centredRight);
         }
     }
 
@@ -707,7 +715,7 @@ private:
             drawSlice (g, waveHist[(size_t) i], d.front.translated (d.dx * (float) i, d.dy * (float) i), carrier,
                        i == 0 ? 1.0f : 0.15f + 0.6f * (1.0f - age), i == 0 ? 1.8f : 1.0f, toY);
         }
-        g.setFont (juce::FontOptions (12.0f));
+        g.setFont (uiFont (12.0f));
         auto head = r.reduced (12.0f, 4.0f).removeFromTop (20.0f);
         g.setColour (text);
         g.drawText ("WAVEFORM 3D", head, juce::Justification::centredLeft);
@@ -741,7 +749,7 @@ private:
                        i == 0 ? 1.0f : 0.15f + 0.6f * (1.0f - age), i == 0 ? 1.6f : 1.0f, toY);
         }
         // 手前の枠の下に周波数の目盛り
-        g.setFont (juce::FontOptions (10.0f));
+        g.setFont (uiFont (10.0f));
         const float lo = 20.0f, hi = maxFreq();
         for (float f : { 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f, 20000.0f })
         {
@@ -753,7 +761,7 @@ private:
             const auto label = f >= 1000.0f ? juce::String ((int) (f / 1000.0f)) + "k" : juce::String ((int) f);
             g.drawText (label, juce::Rectangle<float> (x - 20.0f, d.front.getBottom() + 5.0f, 40.0f, 14.0f), juce::Justification::centred);
         }
-        g.setFont (juce::FontOptions (12.0f));
+        g.setFont (uiFont (12.0f));
         auto head = r.reduced (12.0f, 4.0f).removeFromTop (20.0f);
         g.setColour (text);
         g.drawText ("SPECTRUM 3D", head, juce::Justification::centredLeft);

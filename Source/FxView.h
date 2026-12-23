@@ -2,11 +2,13 @@
 
 #include "PluginProcessor.h"
 #include "UIColours.h"
+#include "UIFont.h"
+#include "ParamHelp.h"
 
 // FX のページの上の帯: エフェクトのつながり（DRIVE → EQ → PHASER → CHORUS → DELAY → REVERB → OUT）。
 // 箱をクリックすると、その段を切る / 入れる（切った段は計算もしない）。箱には今の設定の要約を出す。
 // つまみは、ほかの段と同じ作りで画面（DF8Editor）が並べる（つながりの順に、左から右・上から下）
-class FxFlow final : public juce::Component, private juce::Timer
+class FxFlow final : public juce::Component, public juce::TooltipClient, private juce::Timer
 {
 public:
     struct Block { const char* title; int onParam; };
@@ -62,10 +64,10 @@ public:
         g.setColour (col::line);
         g.drawRoundedRectangle (b.reduced (0.5f), 10.0f, 1.0f);
         g.setColour (col::mute);
-        g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+        g.setFont (uiFont (12.0f, juce::Font::bold));
         g.drawText ("SIGNAL FLOW", 10, 6, 200, 14, juce::Justification::centredLeft);
-        g.setFont (juce::FontOptions (12.0f));
-        g.drawText ("Click a box to switch the effect off or on", 10, 6, getWidth() - 24, 14, juce::Justification::centredRight);
+        g.setFont (sentenceFont (12.0f));
+        g.drawText (Lang::tr ("箱をクリックすると、そのエフェクトを切る・入れる", "Click a box to switch the effect off or on"), 10, 6, getWidth() - 24, 14, juce::Justification::centredRight);
 
         const auto mouse = getMouseXYRelative();
         for (int i = 0; i < kBlocks; ++i)
@@ -81,9 +83,9 @@ public:
             g.setColour (on ? col::red : col::line);
             g.fillEllipse (led);
             g.setColour (on ? col::ink : col::mute);
-            g.setFont (juce::FontOptions (13.5f, juce::Font::bold));
+            g.setFont (uiFont (13.5f, juce::Font::bold));
             g.drawText (block (i).title, (int) r.getX() + 22, (int) r.getY() + 3, (int) r.getWidth() - 28, 18, juce::Justification::centredLeft);
-            g.setFont (juce::FontOptions (12.0f));
+            g.setFont (uiFont (12.0f));
             g.setColour (on ? col::mute : col::mute.withAlpha (0.6f));
             g.drawFittedText (on ? summary (i) : juce::String ("Off"), (int) r.getX() + 9, (int) r.getY() + 21, (int) r.getWidth() - 14, 16,
                               juce::Justification::centredLeft, 1, 0.85f);
@@ -94,7 +96,7 @@ public:
         }
         const auto out = content().withLeft (boxArea (kBlocks - 1).getRight() + 26).toFloat();
         g.setColour (col::ink);
-        g.setFont (juce::FontOptions (13.5f, juce::Font::bold));
+        g.setFont (uiFont (13.5f, juce::Font::bold));
         g.drawText ("OUT", out, juce::Justification::centred);
     }
 
@@ -109,6 +111,14 @@ public:
                 prm->endChangeGesture();
                 repaint();
             }
+    }
+
+    juce::String getTooltip() override
+    {
+        for (int i = 0; i < kBlocks; ++i)
+            if (boxArea (i).contains (getMouseXYRelative()))
+                return ParamHelp::text (block (i).onParam);
+        return {};
     }
 
     void visibilityChanged() override

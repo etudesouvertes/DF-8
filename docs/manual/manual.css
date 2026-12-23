@@ -1,0 +1,61 @@
+/* DF-8 マニュアルの見た目（pandoc で HTML にするときに埋め込む） */
+:root {
+  --bg: #ffffff;
+  --text: #1f2328;
+  --dim: #59636e;
+  --accent: #d0342c;
+  --line: #d8dee4;
+  --code-bg: #f3f4f6;
+  --table-head: #f6f8fa;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1c1f24;
+    --text: #e6e8eb;
+    --dim: #9aa4ae;
+    --accent: #ff7a70;
+    --line: #353b43;
+    --code-bg: #2a2f36;
+    --table-head: #252a31;
+  }
+}
+html { background: var(--bg); }
+body {
+  margin: 0 auto;
+  max-width: 920px;
+  padding: 24px 16px 64px;
+  color: var(--text);
+  background: var(--bg);
+  font-family: "Segoe UI", "Yu Gothic UI", "Meiryo", sans-serif;
+  font-size: 16px;
+  line-height: 1.75;
+}
+h1 { font-size: 2rem; margin: 0 0 4px; color: var(--accent); }
+h2 { font-size: 1.45rem; margin: 48px 0 12px; padding-bottom: 6px; border-bottom: 2px solid var(--line); }
+h3 { font-size: 1.15rem; margin: 32px 0 8px; }
+p, ul, ol, table { margin: 0 0 14px; }
+li { margin: 2px 0; }
+a { color: var(--accent); }
+code { font-family: Consolas, "Yu Gothic UI", monospace; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; font-size: 0.92em; }
+figure { margin: 18px 0 22px; }
+figure img, p > img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; }
+figcaption { color: var(--dim); font-size: 0.9rem; margin-top: 6px; }
+table { border-collapse: collapse; display: block; overflow-x: auto; max-width: 100%; }
+th, td { border: 1px solid var(--line); padding: 5px 10px; vertical-align: top; text-align: left; }
+th { background: var(--table-head); white-space: nowrap; }
+.nowrap { white-space: nowrap; }
+nav#TOC { border: 1px solid var(--line); border-radius: 8px; padding: 10px 18px; margin: 20px 0 8px; }
+nav#TOC > ul { columns: 2; column-gap: 32px; padding-left: 18px; }
+nav#TOC ul ul { display: none; }
+nav#TOC::before { content: var(--toc-title); font-weight: bold; }
+.subtitle, header p { color: var(--dim); }
+@media (max-width: 640px) {
+  nav#TOC > ul { columns: 1; }
+  body { font-size: 15px; }
+}
+@media print {
+  tr { break-inside: avoid; }
+  body { max-width: none; }
+  h2 { break-before: page; }
+  figure { break-inside: avoid; }
+}

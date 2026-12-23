@@ -1,6 +1,7 @@
 #include "PluginEditor.h"
 #include "AppSettings.h"
 #include "FactoryVoices.h"
+#include "ParamHelp.h"
 
 static constexpr float kChoiceWeight = 1.6f;
 static constexpr int W = DF8Editor::kWidth, H = DF8Editor::kHeight, M = 14, HEAD = 64, ROW = 118, GAP = 8;
@@ -84,7 +85,7 @@ void DF8Look::drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int
 
 juce::Font DF8Look::getComboBoxFont (juce::ComboBox& box)
 {
-    return juce::FontOptions (juce::jmin (15.0f, (float) box.getHeight() * 0.52f));
+    return uiFont (juce::jmin (15.0f, (float) box.getHeight() * 0.52f));
 }
 
 void DF8Look::positionComboBoxText (juce::ComboBox& box, juce::Label& label)
@@ -93,20 +94,65 @@ void DF8Look::positionComboBoxText (juce::ComboBox& box, juce::Label& label)
     label.setFont (getComboBoxFont (box));
 }
 
+juce::Font DF8Look::getTextButtonFont (juce::TextButton& b, int h)
+{
+    for (const auto c : b.getButtonText())
+        if (c >= 0x3000)  // 日本語の文言
+            return sentenceFont (juce::jmin (13.0f, (float) h * 0.5f));
+    return uiFont (juce::jmin (16.0f, (float) h * 0.6f));
+}
+
+static juce::TextLayout layoutTooltip (const juce::String& tip)
+{
+    const auto head = tip.upToFirstOccurrenceOf ("\n", false, false), rest = tip.fromFirstOccurrenceOf ("\n", true, false);
+    juce::AttributedString s;
+    s.setJustification (juce::Justification::centredLeft);
+    s.append (head, rest.isEmpty() ? sentenceFont (13.0f) : sentenceFont (13.0f, juce::Font::bold), juce::Colours::white);
+    s.append (rest, sentenceFont (13.0f), juce::Colours::white);
+    juce::TextLayout layout;
+    layout.createLayoutWithBalancedLineLengths (s, 400.0f);
+    return layout;
+}
+
+juce::Rectangle<int> DF8Look::getTooltipBounds (const juce::String& tip, juce::Point<int> pos, juce::Rectangle<int> area)
+{
+    const auto layout = layoutTooltip (tip);
+    const int w = (int) std::ceil (layout.getWidth()) + 18, h = (int) std::ceil (layout.getHeight()) + 12;
+    return juce::Rectangle<int> (pos.x > area.getCentreX() ? pos.x - (w + 12) : pos.x + 24,
+                                 pos.y > area.getCentreY() ? pos.y - (h + 6) : pos.y + 6, w, h).constrainedWithin (area);
+}
+
+void DF8Look::drawTooltip (juce::Graphics& g, const juce::String& tip, int w, int h)
+{
+    g.setColour (findColour (juce::TooltipWindow::backgroundColourId));
+    g.fillRoundedRectangle (0.0f, 0.0f, (float) w, (float) h, 4.0f);
+    layoutTooltip (tip).draw (g, juce::Rectangle<int> (w, h).toFloat().reduced (9.0f, 6.0f));
+}
+
 juce::Label* DF8Look::createSliderTextBox (juce::Slider& s)
 {
     auto* l = LookAndFeel_V4::createSliderTextBox (s);
-    l->setFont (juce::FontOptions (12.5f));
+    l->setFont (uiFont (12.5f));
     l->setColour (juce::Label::textColourId, col::mute);
     l->setColour (juce::Label::outlineColourId, juce::Colours::transparentBlack);
     l->setColour (juce::Label::backgroundColourId, juce::Colours::transparentBlack);
+    // 数を打ち込み終えたら、キー入力を鍵盤へ戻す（入力欄が消えてから）
+    l->onEditorHide = [safe = juce::Component::SafePointer<juce::Label> (l)]
+    {
+        juce::MessageManager::callAsync ([safe]
+        {
+            if (safe != nullptr)
+                if (auto* ed = safe->findParentComponentOfClass<DF8Editor>())
+                    ed->focusKeyboard();
+        });
+    };
     return l;
 }
 
 //==============================================================================
 DF8Editor::DF8Editor (DF8Processor& p)
     : AudioProcessorEditor (&p), proc (p), miniScope (p.scopeTap, true), scopePage (p.scopeTap), arpPage (p), fxFlow (p),
-      keyboard (p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard)
+      keyboard (p.keyboardState), aboutDialog (p.wrapperType)
 {
     setLookAndFeel (&look);
     addAndMakeVisible (content);
@@ -224,13 +270,12 @@ DF8Editor::DF8Editor (DF8Processor& p)
                 name = idx < (int) std::size (shortNames) ? juce::String (shortNames[idx]) : juce::String (d.name);
             c->label = std::make_unique<juce::Label> ("", name);
             c->label->setJustificationType (juce::Justification::centred);
-            c->label->setFont (juce::FontOptions (13.0f, juce::Font::bold));
+            c->label->setFont (uiFont (13.0f, juce::Font::bold));
             content.addAndMakeVisible (*c->label);
             if (c->choice)
             {
                 c->combo = std::make_unique<juce::ComboBox>();
                 c->combo->addItemList (d.choices, 1);
-                c->combo->setTooltip (d.name);
                 content.addAndMakeVisible (*c->combo);
                 c->cAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, d.id, *c->combo);
             }
@@ -242,7 +287,6 @@ DF8Editor::DF8Editor (DF8Processor& p)
                 c->slider->setMouseDragSensitivity (180);
                 c->slider->setVelocityModeParameters (0.6, 1, 0.08, true, juce::ModifierKeys::shiftModifier);
                 c->slider->getProperties().set ("bi", d.a < 0);
-                c->slider->setTooltip (d.name);
                 content.addAndMakeVisible (*c->slider);
                 c->sAtt = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, d.id, *c->slider);
                 c->slider->setDoubleClickReturnValue (true, d.def);
@@ -254,7 +298,7 @@ DF8Editor::DF8Editor (DF8Processor& p)
     FactoryVoices::install();  // 同梱の音色を Voices\Factory へ（初回と、更新で増えた・変わった分だけ）
 
     // 音色名（クリックで Library のページへ）と、音色ファイルの操作（AD-6 と同じ）
-    voiceNameLabel.setFont (juce::FontOptions (17.0f, juce::Font::bold));
+    voiceNameLabel.setFont (uiFont (17.0f, juce::Font::bold));
     voiceNameLabel.setColour (juce::Label::backgroundColourId, col::mod);
     voiceNameLabel.setColour (juce::Label::outlineColourId, col::line);
     voiceNameLabel.setColour (juce::Label::textColourId, col::ink);
@@ -265,61 +309,46 @@ DF8Editor::DF8Editor (DF8Processor& p)
     libraryButton.setClickingTogglesState (true);
     libraryButton.setColour (juce::TextButton::buttonOnColourId, col::ink);
     libraryButton.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
-    libraryButton.setTooltip ("Browse, load and organize voice files");
     libraryButton.onClick = [this] { setLibraryShown (libraryButton.getToggleState()); };
     scopeButton.setClickingTogglesState (true);
     scopeButton.setColour (juce::TextButton::buttonOnColourId, col::ink);
     scopeButton.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
-    scopeButton.setTooltip ("Show the waveform and spectrum large, in 2D or 3D (the last 3 seconds)");
     scopeButton.onClick = [this] { setScopeShown (scopeButton.getToggleState()); };
     arpButton.setClickingTogglesState (true);
     arpButton.setColour (juce::TextButton::buttonOnColourId, col::ink);
     arpButton.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
-    arpButton.setTooltip ("Edit the arpeggiator (the text turns red while it is on)");
     arpButton.onClick = [this] { setArpShown (arpButton.getToggleState()); };
     fxButton.setClickingTogglesState (true);
     fxButton.setColour (juce::TextButton::buttonOnColourId, col::ink);
     fxButton.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
-    fxButton.setTooltip ("Edit the effects: signal flow, drive, EQ, phaser, chorus, delay and reverb");
     fxButton.onClick = [this] { setFxShown (fxButton.getToggleState()); };
     modButton.setClickingTogglesState (true);
     modButton.setColour (juce::TextButton::buttonOnColourId, col::ink);
     modButton.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
-    modButton.setTooltip ("Edit the modulation: both LFOs, aftertouch and Poly Mod");
     modButton.onClick = [this] { setModShown (modButton.getToggleState()); };
-    openButton.setTooltip ("Open a voice file (.df8)");
     openButton.onClick = [this] { openVoiceFile(); };
-    saveButton.setTooltip ("Save the voice to its file");
     saveButton.onClick = [this] { saveVoice(); };
-    saveAsButton.setTooltip ("Save the voice under a new name, bank, category and tags");
     saveAsButton.onClick = [this] { saveVoiceAs(); };
-    initButton.setTooltip ("Reset every parameter to its default");
     initButton.onClick = [this] { initVoiceWithConfirm(); };
-    undoButton.setTooltip ("Undo (Ctrl+Z)");
     undoButton.onClick = [this] { undoOrRedo (false); };
-    redoButton.setTooltip ("Redo (Ctrl+Y)");
     redoButton.onClick = [this] { undoOrRedo (true); };
-    randomButton.setTooltip ("Make a random voice");
     randomButton.onClick = [this] { proc.randomise(); };
     panicButton.onClick = [this]
     {
         proc.keyboardState.allNotesOff (0);
         proc.panicWanted = true;  // 余韻と、Latch で残したアルペジオも止める
     };
-    panicButton.setTooltip ("Stop every note and effect tail at once");
     panicButton.setColour (juce::TextButton::buttonColourId, col::red);
     panicButton.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
     miniKeyboardButton.setColour (juce::TextButton::buttonOnColourId, col::ink);
     miniKeyboardButton.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
-    miniKeyboardButton.setTooltip ("Show the keyboard at the bottom (the PC keyboard plays even when it is hidden)");
     miniKeyboardButton.setToggleState (proc.miniKeyboardShown.load(), juce::dontSendNotification);
     miniKeyboardButton.onClick = [this] { setMiniKeyboardShown (! proc.miniKeyboardShown.load()); };
     miniScopeButton.setColour (juce::TextButton::buttonOnColourId, col::ink);
     miniScopeButton.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
-    miniScopeButton.setTooltip ("Always show the waveform and spectrum at the bottom");
     miniScopeButton.setToggleState (proc.miniScopeShown.load(), juce::dontSendNotification);
     miniScopeButton.onClick = [this] { setMiniScopeShown (! proc.miniScopeShown.load()); };
-    for (auto* b : { &libraryButton, &openButton, &saveButton, &saveAsButton, &initButton, &undoButton, &redoButton, &randomButton, &panicButton, &miniKeyboardButton, &miniScopeButton, &scopeButton, &arpButton, &fxButton, &modButton })
+    for (auto* b : { &libraryButton, &openButton, &saveButton, &saveAsButton, &initButton, &undoButton, &redoButton, &randomButton, &panicButton, &miniKeyboardButton, &miniScopeButton, &scopeButton, &arpButton, &fxButton, &modButton, &aboutButton })
     {
         b->setWantsKeyboardFocus (false);
         content.addAndMakeVisible (*b);
@@ -409,6 +438,9 @@ DF8Editor::DF8Editor (DF8Processor& p)
     content.addChildComponent (library);
     content.addChildComponent (saveDialog);
     content.addChildComponent (confirmDialog);
+    aboutButton.onClick = [this] { aboutDialog.setBounds (content.getLocalBounds()); aboutDialog.open(); };
+    content.addAndMakeVisible (languageSwitch);
+    content.addChildComponent (aboutDialog);
 
     keyboard.setAvailableRange (24, 108);  // C1〜C8（7 オクターブ）を窓の幅いっぱいに
     keyboard.setLowestVisibleKey (24);
@@ -418,6 +450,18 @@ DF8Editor::DF8Editor (DF8Processor& p)
     keyboard.setColour (juce::MidiKeyboardComponent::mouseOverKeyOverlayColourId, col::red.withAlpha (0.15f));
     content.addAndMakeVisible (keyboard);
 
+    // PC キーボードの Z で鳴る音（AD-6 と同じく鍵盤の左に）
+    pcKeyLabel.setText ("PC Key", juce::dontSendNotification);
+    pcKeyLabel.setColour (juce::Label::textColourId, col::mute);
+    pcKeyLabel.setFont (uiFont (12.0f));
+    pcKeyLabel.setJustificationType (juce::Justification::centred);
+    content.addAndMakeVisible (pcKeyLabel);
+    for (int oct = PlayKeyboard::kMinOctave; oct <= PlayKeyboard::kMaxOctave; ++oct)
+        pcKeyBox.addItem ("Z = C" + juce::String (oct - 1), oct);  // ノート 60 は C4
+    pcKeyBox.onChange = [this] { setPcKeyOctave (pcKeyBox.getSelectedId()); };
+    content.addAndMakeVisible (pcKeyBox);
+    setPcKeyOctave (proc.pcKeyOctave.load());
+
     // 画面の拡大率（Panic の右）
     for (const int pct : { 75, 100, 125, 150, 200 })
         scaleBox.addItem (juce::String (pct) + "%", pct);
@@ -426,28 +470,37 @@ DF8Editor::DF8Editor (DF8Processor& p)
         if (const int pct = scaleBox.getSelectedId(); pct > 0)
             setUiScale ((float) pct / 100.0f);
     };
-    scaleBox.setTooltip ("Window size");
     content.addAndMakeVisible (scaleBox);
 
     // 基準ピッチ（拡大率と発音中のボイスの右）。選ぶか、数を打ち込む
     for (const int hz : { 415, 432, 440, 441, 442, 443, 444 })
         tuneBox.addItem ("A = " + juce::String (hz) + " Hz", hz);
     tuneBox.setEditableText (true);
-    tuneBox.setTooltip ("Tuning: the frequency of A4 (400 to 480 Hz). Choose one or type it. Saved with the project, not with the voice");
     tuneBox.onChange = [this]
     {
         const auto t = tuneBox.getText().fromLastOccurrenceOf ("=", false, false).trim();
         if (const float hz = t.getFloatValue(); hz > 0.0f)
             proc.setTuning (hz);
         refreshTuneBox();  // 読めない字や範囲の外は、使う値に書き直す
-        if (isShowing() && ! dialogShowing())
-            keyboard.grabKeyboardFocus();
+        focusKeyboard();
     };
     content.addAndMakeVisible (tuneBox);
     refreshTuneBox();
 
     // 部品は look が届く前に作られたので、値の表示（スライダーの文字の箱）を look で作り直す
     content.sendLookAndFeelChange();
+    // 選択の欄はキー入力を受けない（← → や文字のキーは、選んだあとも鍵盤へ）。look が届くたびに JUCE が戻すので、その後で
+    const std::function<void (juce::Component&)> keepKeysOff = [&keepKeysOff] (juce::Component& parent)
+    {
+        for (auto* c : parent.getChildren())
+        {
+            if (auto* box = dynamic_cast<juce::ComboBox*> (c); box != nullptr && ! box->isTextEditable())
+                box->setWantsKeyboardFocus (false);
+            keepKeysOff (*c);
+        }
+    };
+    keepKeysOff (content);
+    addMouseListener (&clickFocus, true);
 
     updateSize();
     refreshScaleBox();
@@ -461,14 +514,90 @@ DF8Editor::DF8Editor (DF8Processor& p)
     if (proc.modShown.load())
         setModShown (true);
     updateEffectDimming();
-    updateVoiceLabel();
+    applyLanguage();
     startTimerHz (20);
+}
+
+// 説明と知らせを今の言語に入れ直す（最初と、切り替えたとき）。つまみ・ボタン・ページの名前は、DAW に出る名前やマニュアルとそろえて英語のまま
+void DF8Editor::applyLanguage()
+{
+    using Lang::tr;
+    shownLangVersion = Lang::version();
+    libraryButton.setTooltip (tr ("音色を探す・読み込む・整理する", "Browse, load and organize voice files"));
+    scopeButton.setTooltip (tr ("波形とスペクトルを大きく表示（2D、または過去 3 秒の 3D）", "Show the waveform and spectrum large, in 2D or 3D (the last 3 seconds)"));
+    arpButton.setTooltip (tr ("アルペジエーターの設定（入れている間は字が赤くなる）", "Edit the arpeggiator (the text turns red while it is on)"));
+    modButton.setTooltip (tr ("変調の設定: 2 つの LFO、アフタータッチ、Poly Mod", "Edit the modulation: both LFOs, aftertouch and Poly Mod"));
+    fxButton.setTooltip (tr ("エフェクトの設定: ドライブ、EQ、フェイザー、コーラス、ディレイ、リバーブ", "Edit the effects: signal flow, drive, EQ, phaser, chorus, delay and reverb"));
+    openButton.setTooltip (tr ("音色ファイル（.df8）を開く", "Open a voice file (.df8)"));
+    saveButton.setTooltip (tr ("開いている音色ファイルに上書き保存", "Save the voice to its file"));
+    saveAsButton.setTooltip (tr ("名前・バンク・カテゴリー・タグを付けて保存", "Save the voice under a new name, bank, category and tags"));
+    initButton.setTooltip (tr ("全部のつまみを初期値に戻す", "Reset every parameter to its default"));
+    undoButton.setTooltip (tr ("元に戻す（Ctrl+Z）", "Undo (Ctrl+Z)"));
+    redoButton.setTooltip (tr ("やり直す（Ctrl+Y）", "Redo (Ctrl+Y)"));
+    randomButton.setTooltip (tr ("偶然の音色を作る", "Make a random voice"));
+    panicButton.setTooltip (tr ("鳴っている音と余韻を、すぐに全部止める", "Stop every note and effect tail at once"));
+    miniKeyboardButton.setTooltip (tr ("画面の下に鍵盤を表示（隠しても PC キーボードで弾けます）", "Show the keyboard at the bottom (the PC keyboard plays even when it is hidden)"));
+    miniScopeButton.setTooltip (tr ("画面の下に波形とスペクトルをいつも表示", "Always show the waveform and spectrum at the bottom"));
+    scaleBox.setTooltip (tr ("画面の大きさ（右下の角のドラッグでも変えられます）", "Window size (you can also drag the bottom-right corner)"));
+    aboutButton.setTooltip (tr ("版・ライセンス・音色のフォルダー", "Version, license and voice folder"));
+    tuneBox.setTooltip (tr ("基準の高さ: A4 の周波数（400〜480 Hz）。選ぶか、数字を打ち込む。音色ではなくプロジェクトに保存",
+                            "Tuning: the frequency of A4 (400 to 480 Hz). Choose one or type it. Saved with the project, not with the voice"));
+    pcKeyBox.setTooltip (tr ("PC キーボードの Z のキーで鳴る音（← → キーでも 1 オクターブずつ変えられます）",
+                             "Note played by the Z key on the PC keyboard (the Left / Right arrow keys also move it by an octave)"));
+    for (auto& c : controls)
+        (c->choice ? static_cast<juce::SettableTooltipClient&> (*c->combo) : *c->slider).setTooltip (ParamHelp::text (c->index));
+    arpPage.applyLanguage();
+    library.applyLanguage();
+    miniScope.applyLanguage();
+    scopePage.applyLanguage();
+    aboutDialog.applyLanguage();
+    updateVoiceLabel();
+    content.repaint();
+    languageSwitch.repaint();
+    fxFlow.repaint();
+}
+
+// キー入力を鍵盤に向ける（PC キーボードで弾けるように）。文字を打っている間や、確認・保存の画面では動かさない
+void DF8Editor::focusKeyboard()
+{
+    if (isShowing() && ! dialogShowing() && ! keyboard.hasKeyboardFocus (false)
+        && juce::ModalComponentManager::getInstance()->getNumModalComponents() == 0
+        && dynamic_cast<juce::TextEditor*> (juce::Component::getCurrentlyFocusedComponent()) == nullptr)
+        keyboard.grabKeyboardFocus();
+}
+
+// 単体アプリでは、起動した直後からクリックなしで弾けるように、だれもキー入力を持っていなければ鍵盤へ渡す。
+// DAW の中では、開いただけで DAW のキー操作を奪わないように何もしない（クリックで渡す）
+void DF8Editor::focusKeyboardIfUnclaimed()
+{
+    if (proc.wrapperType != juce::AudioProcessor::wrapperType_Standalone)
+        return;
+    auto* peer = getPeer();
+    if (peer == nullptr || ! peer->isFocused())  // ほかの窓を使っている間は待つ
+        return;
+    if (auto* focused = juce::Component::getCurrentlyFocusedComponent(); focused == nullptr || focused == this || focused->isParentOf (this))
+        focusKeyboard();
+}
+
+// 画面のどこかをクリックしたら、キー入力を鍵盤へ（AD-6 と同じ）。文字の入力欄は除く
+void DF8Editor::ClickFocus::mouseDown (const juce::MouseEvent& e)
+{
+    if (auto* c = e.eventComponent; c != nullptr && dynamic_cast<juce::TextEditor*> (c) == nullptr && c->findParentComponentOfClass<juce::TextEditor>() == nullptr)
+        editor.focusKeyboard();
+}
+
+void DF8Editor::setPcKeyOctave (int octave)
+{
+    keyboard.setPcOctave (octave);
+    proc.pcKeyOctave = keyboard.getPcOctave();
+    pcKeyBox.setSelectedId (keyboard.getPcOctave(), juce::dontSendNotification);
 }
 
 DF8Editor::~DF8Editor()
 {
     if (std::abs (uiScale - savedScale) > 0.0005f)  // 変えてすぐ閉じたときも覚える
         AppSettings::setValue ("uiScale", juce::roundToInt (uiScale * 1000.0f) / 1000.0);
+    removeMouseListener (&clickFocus);
     setLookAndFeel (nullptr);
 }
 
@@ -539,6 +668,11 @@ void DF8Editor::updateSize()
 
 void DF8Editor::timerCallback()
 {
+    if (shownLangVersion != Lang::version())  // JA / EN（同じ DAW の中のほかの DF-8 で切り替えたときも）
+        applyLanguage();
+    focusKeyboardIfUnclaimed();
+    if (proc.pcKeyOctave.load() != keyboard.getPcOctave())  // プロジェクトを読み込んだとき
+        setPcKeyOctave (proc.pcKeyOctave.load());
     bool changed = false;
     for (int i = 0; i < df8::Engine::N; ++i)
     {
@@ -621,12 +755,12 @@ void DF8Editor::updateVoiceLabel()
     voiceNameLabel.setText (text, juce::dontSendNotification);
 
     const auto file = proc.getVoiceFile();
-    juce::String tip = file != juce::File() ? file.getFullPathName() : juce::String ("Voice not saved to a file");
+    juce::String tip = file != juce::File() ? file.getFullPathName() : Lang::tr ("まだファイルに保存していない音色", "Voice not saved to a file");
     if (! info.tags.isEmpty())
-        tip << "\nTags: " << info.tags.joinIntoString (", ");
+        tip << "\n" << Lang::tr ("タグ: ", "Tags: ") << info.tags.joinIntoString (", ");
     if (shownVoiceModified)
-        tip << "\n* = edited since loaded or saved";
-    tip << "\nClick to show or hide the Library";
+        tip << "\n" << Lang::tr ("* = 読み込みや保存のあとに変更した", "* = edited since loaded or saved");
+    tip << "\n" << Lang::tr ("クリックで Library のページを開く・閉じる", "Click to show or hide the Library");
     voiceNameLabel.setTooltip (tip);
 }
 
@@ -701,7 +835,7 @@ void DF8Editor::TouchMeter::paint (juce::Graphics& g)
 {
     auto b = getLocalBounds().toFloat();
     g.setColour (col::mute);
-    g.setFont (juce::FontOptions (12.0f));
+    g.setFont (uiFont (12.0f));
     g.drawText ("Now", b.removeFromLeft (30.0f), juce::Justification::centredLeft);
     b = b.withSizeKeepingCentre (b.getWidth(), 6.0f);
     g.setColour (col::line);
@@ -807,7 +941,7 @@ void DF8Editor::openVoiceFile()
         dir = VoiceFile::defaultFolder();
     if (! dir.isDirectory())
         dir = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
-    fileChooser = std::make_unique<juce::FileChooser> ("Open a voice file (.df8)", dir, juce::String ("*") + VoiceFile::kExtension);
+    fileChooser = std::make_unique<juce::FileChooser> (Lang::tr ("音色ファイル（.df8）を開く", "Open a voice file (.df8)"), dir, juce::String ("*") + VoiceFile::kExtension);
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                               [this] (const juce::FileChooser& fc)
     {
@@ -819,7 +953,7 @@ void DF8Editor::openVoiceFile()
 
 void DF8Editor::initVoiceWithConfirm()
 {
-    confirmDiscard ("Save, then Init", "Discard and Init", [this]
+    confirmDiscard (Lang::tr ("保存して Init", "Save, then Init"), Lang::tr ("保存せず Init", "Discard and Init"), [this]
     {
         proc.initVoice();
         if (library.isVisible())
@@ -829,7 +963,7 @@ void DF8Editor::initVoiceWithConfirm()
 
 void DF8Editor::openVoiceWithConfirm (const juce::File& file)
 {
-    confirmDiscard ("Save, then Open", "Discard and Open", [this, file]
+    confirmDiscard (Lang::tr ("保存して開く", "Save, then Open"), Lang::tr ("保存せず開く", "Discard and Open"), [this, file]
     {
         juce::String message;
         proc.loadVoice (file, message);
@@ -909,6 +1043,11 @@ void DF8Editor::undoOrRedo (bool redo)
 
 bool DF8Editor::keyPressed (const juce::KeyPress& key)
 {
+    if (key == juce::KeyPress::escapeKey && aboutDialog.isVisible())
+    {
+        aboutDialog.close();
+        return true;
+    }
     if (key == juce::KeyPress::escapeKey && saveDialog.isVisible())
     {
         saveDialog.cancel();
@@ -922,6 +1061,13 @@ bool DF8Editor::keyPressed (const juce::KeyPress& key)
     if (library.isVisible() && ! dialogShowing() && (key == juce::KeyPress::upKey || key == juce::KeyPress::downKey))
     {
         library.moveSelection (key == juce::KeyPress::upKey ? -1 : 1);
+        return true;
+    }
+    // Mini Keyboard が出ているとき: ← → で PC キーボードのオクターブを上下（AD-6 と同じ）
+    if ((key.isKeyCode (juce::KeyPress::leftKey) || key.isKeyCode (juce::KeyPress::rightKey)) && ! key.getModifiers().isAnyModifierKeyDown()
+        && proc.miniKeyboardShown.load() && ! dialogShowing())
+    {
+        setPcKeyOctave (proc.pcKeyOctave.load() + (key.isKeyCode (juce::KeyPress::leftKey) ? -1 : 1));
         return true;
     }
     // 元に戻す / やり直し（文字の入力欄にいるときは、そちらが先に受け取る）
@@ -949,12 +1095,13 @@ void DF8Editor::paintContent (juce::Graphics& g)
 {
     g.fillAll (col::bg);
     g.setColour (col::ink);
-    g.setFont (juce::FontOptions (34.0f, juce::Font::bold));
+    g.setFont (uiFont (34.0f, juce::Font::bold));
     g.drawText ("DF-8", M, M - 4, 190, 40, juce::Justification::centredLeft);
     // 説明の行。知らせ（保存しました、など）があれば、しばらくそれを出す
-    g.setFont (juce::FontOptions (13.0f));
+    g.setFont (uiFont (13.0f));
     if (statusText.isNotEmpty())
     {
+        g.setFont (sentenceFont (Lang::isJapanese() ? 12.0f : 13.0f));
         g.setColour (col::ink);
         g.drawFittedText (statusText, statusArea, juce::Justification::topLeft, 2, 0.9f);
     }
@@ -976,7 +1123,7 @@ void DF8Editor::paintContent (juce::Graphics& g)
         g.setColour (col::line);
         g.drawRoundedRectangle (b.reduced (0.5f), 10.0f, 1.0f);
         g.setColour (col::mute);
-        g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+        g.setFont (uiFont (12.0f, juce::Font::bold));
         g.drawText (s.title, s.bounds.getX() + 10, s.bounds.getY() + 6, s.bounds.getWidth() - 20, 14, juce::Justification::centredLeft);
     }
 
@@ -1064,7 +1211,7 @@ void DF8Editor::layoutRows (const std::vector<std::vector<int>>& rows, int y, bo
 void DF8Editor::layoutContent()
 {
     // header: 上の段 = 音色名・Library・Undo / Redo、下の段 = 音色ファイルの操作・Random・Panic・拡大率・発音中のボイス
-    statusArea = { M + 2, M + 34, 276, 30 };
+    statusArea = { M + 2, M + 34, 276, 34 };
     const int y1 = M, y2 = M + 34;
     voiceNameLabel.setBounds (300, y1, 300, 30);
     libraryButton.setBounds (606, y1 + 1, 76, 28);
@@ -1091,6 +1238,8 @@ void DF8Editor::layoutContent()
     }
     ledArea = { hx + 8, y2 + 9, 8 * 13, 8 };
     tuneBox.setBounds (W - M - 124, y2, 124, 26);
+    languageSwitch.setBounds (tuneBox.getX() - 10 - 64, y2 + 1, 64, 24);
+    aboutButton.setBounds (languageSwitch.getX() - 6 - 60, y2, 60, 26);
 
     // Library のページ: 上の 3 段の場所。下の段（VOICE・OUTPUT・REVERB と鍵盤）は残して、選んだ音色をすぐ弾けるように
     pageArea = { M, M + HEAD + GAP, W - 2 * M, 3 * ROW + 2 * GAP };
@@ -1103,6 +1252,7 @@ void DF8Editor::layoutContent()
     scopePage.setBounds (scopeArea.reduced (10, 6));
     saveDialog.setBounds (content.getLocalBounds());
     confirmDialog.setBounds (content.getLocalBounds());
+    aboutDialog.setBounds (content.getLocalBounds());
 
     // rows of sections（いつもの 4 段）と、FX のページの 3 段（つながりの図の下）
     const int avail = W - 2 * M;
@@ -1125,9 +1275,12 @@ void DF8Editor::layoutContent()
         y += kMiniScopeH;
     }
     // 鍵盤を隠したら窓の外に置く（見えないが、キー入力は受ける）
-    if (proc.miniKeyboardShown.load())
-        keyboard.setBounds (M, y, avail, kKeyboardH);
-    else
-        keyboard.setBounds (M, baseHeight() + 10, avail, 1);
-    keyboard.setKeyWidth ((float) avail / 50.0f);  // C1〜C8 の白鍵 50 本
+    constexpr int pcKeyW = 84;  // 鍵盤の左: PC キーボードの音域
+    const bool keys = proc.miniKeyboardShown.load();
+    keyboard.setBounds (M + pcKeyW, keys ? y : baseHeight() + 10, avail - pcKeyW, keys ? kKeyboardH : 1);
+    pcKeyLabel.setBounds (M, y + 6, pcKeyW - 8, 18);
+    pcKeyBox.setBounds (M, y + 26, pcKeyW - 8, 26);
+    pcKeyLabel.setVisible (keys);
+    pcKeyBox.setVisible (keys);
+    keyboard.setKeyWidth ((float) (avail - pcKeyW) / 50.0f);  // C1〜C8 の白鍵 50 本
 }

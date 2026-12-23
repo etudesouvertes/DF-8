@@ -2,9 +2,11 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "UIColours.h"
+#include "UIFont.h"
 #include "VoiceLibrary.h"
 #include "LibraryOrganizer.h"
 #include "AppSettings.h"
+#include "Lang.h"
 
 // Library ページ: バンク（左）・音色の一覧（中央）・絞り込み（右）。AD-6 の LibraryView.h と同じ形。
 // 音色をクリック（または上下キー）で読み込む。編集中の音色があれば、下に確認を出す
@@ -48,8 +50,7 @@ public:
         searchBox.setColour (juce::TextEditor::backgroundColourId, juce::Colours::white);
         searchBox.setColour (juce::TextEditor::textColourId, UIColours::text);
         searchBox.setColour (juce::TextEditor::outlineColourId, UIColours::panelEdge);
-        searchBox.setFont (juce::FontOptions (13.0f));
-        searchBox.setTextToShowWhenEmpty ("Search (name, comment)", UIColours::textDim);
+        searchBox.setFont (uiFont (13.0f));
         searchBox.onTextChange = [this] { filter.text = searchBox.getText(); applyFilter(); };
         searchBox.onEscapeKey = [this] { searchBox.setText ({}); unfocusAllComponents(); };
         searchBox.onReturnKey = [this] { unfocusAllComponents(); };
@@ -70,11 +71,8 @@ public:
         }
         for (auto* b : { &clearButton, &openFolderButton, &rescanButton, &changeFolderButton, &organizeButton })
             addAndMakeVisible (*b);
-        changeFolderButton.setTooltip ("Choose the voice folder, or go back to the default");
         changeFolderButton.onClick = [this] { showFolderMenu(); };
-        rescanButton.setTooltip ("Read the folder again (picks up changes made in Explorer)");
         rescanButton.onClick = [this] { rescan(); };
-        organizeButton.setTooltip ("Two-column organizer: move or copy between banks, set tags in bulk, manage the tag list");
         organizeButton.onClick = [this] { setOrganizing (true); };
         organizer.onClose = [this] { setOrganizing (false); };
         addChildComponent (organizer);
@@ -92,6 +90,28 @@ public:
         confirmSave.onClick = [this] { if (onConfirmSave) onConfirmSave(); };
         confirmDiscard.onClick = [this] { if (onConfirmDiscard) onConfirmDiscard(); };
         confirmCancel.onClick = [this] { if (onConfirmCancel) onConfirmCancel(); };
+        applyLanguage();
+    }
+
+    // 文言を今の言語に入れ直す（最初と、切り替えたとき）。ボタンと列の名前は英語のまま
+    void applyLanguage()
+    {
+        using Lang::tr;
+        searchBox.applyFontToAllText (sentenceFont (13.0f));
+        searchBox.setTextToShowWhenEmpty (tr ("検索（名前、メモ）", "Search (name, comment)"), UIColours::textDim);
+        changeFolderButton.setTooltip (tr ("音色のフォルダーを選ぶ、または初めの場所に戻す", "Choose the voice folder, or go back to the default"));
+        rescanButton.setTooltip (tr ("フォルダーを読み直す（エクスプローラーで動かしたファイルを反映）", "Read the folder again (picks up changes made in Explorer)"));
+        organizeButton.setTooltip (tr ("2 列の整理画面: バンクの間の移動とコピー、タグのまとめ付け、タグの一覧の編集",
+                                       "Two-column organizer: move or copy between banks, set tags in bulk, manage the tag list"));
+        clearButton.setTooltip (tr ("絞り込みと検索を全部外す", "Clear the search and every filter"));
+        confirmSave.setButtonText (tr ("保存して読み込む", "Save, then Load"));
+        confirmDiscard.setButtonText (tr ("保存せず読み込む", "Discard and Load"));
+        confirmCancel.setButtonText (tr ("キャンセル", "Cancel"));
+        if (isConfirmShowing())
+            showConfirm (confirmName);
+        organizer.applyLanguage();
+        resized();  // 右の見出しの文字
+        repaint();
     }
 
     ~LibraryView() override
@@ -128,7 +148,7 @@ public:
         if (isOrganizing())
             organizer.rescan();
         if (onStatus)
-            onStatus ("Voice folder: " + VoiceFile::defaultFolder().getFullPathName());
+            onStatus (Lang::tr ("音色のフォルダー: ", "Voice folder: ") + VoiceFile::defaultFolder().getFullPathName());
         return true;
     }
 
@@ -136,8 +156,8 @@ public:
     void showFolderMenu()
     {
         juce::PopupMenu m;
-        m.addItem (1, "Choose Folder...");
-        m.addItem (2, "Back to Default  (" + VoiceFile::standardFolder().getFullPathName() + ")", VoiceFile::chosenFolder() != juce::File());
+        m.addItem (1, Lang::tr ("フォルダーを選ぶ...", "Choose Folder..."));
+        m.addItem (2, Lang::tr ("初めの場所に戻す  (", "Back to Default  (") + VoiceFile::standardFolder().getFullPathName() + ")", VoiceFile::chosenFolder() != juce::File());
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&changeFolderButton),
                          [safe = juce::Component::SafePointer<LibraryView> (this)] (int id)
         {
@@ -152,7 +172,7 @@ public:
 
     void chooseVoiceFolder()
     {
-        folderChooser = std::make_unique<juce::FileChooser> ("Choose the voice folder", VoiceFile::defaultFolder());
+        folderChooser = std::make_unique<juce::FileChooser> (Lang::tr ("音色のフォルダーを選ぶ", "Choose the voice folder"), VoiceFile::defaultFolder());
         folderChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
                                     [this] (const juce::FileChooser& fc)
         {
@@ -169,7 +189,7 @@ public:
         if (chosen == juce::File() || VoiceFile::folderOverride() != juce::File())
             return {};
         if (! chosen.isDirectory())
-            return "Chosen folder not found, using default: " + VoiceFile::standardFolder().getFullPathName();
+            return Lang::tr ("選んだフォルダーが見つからないため、初めの場所を使っています: ", "Chosen folder not found, using default: ") + VoiceFile::standardFolder().getFullPathName();
         return chosen.getFullPathName();
     }
 
@@ -205,7 +225,8 @@ public:
 
     void showConfirm (const juce::String& voiceName)
     {
-        confirmBar.text = "The voice \"" + voiceName + "\" has unsaved changes";
+        confirmName = voiceName;
+        confirmBar.text = Lang::tr ("音色「", "The voice \"") + voiceName + Lang::tr ("」は保存されていません", "\" has unsaved changes");
         confirmBar.setVisible (true);
         confirmBar.toFront (false);
         confirmBar.repaint();
@@ -265,15 +286,15 @@ public:
             g.drawRoundedRectangle (r.toFloat().reduced (0.5f), 10.0f, 1.0f);
         }
         g.setColour (textDim);
-        g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+        g.setFont (uiFont (12.0f, juce::Font::bold));
         g.drawText ("BANK", bankPanel.withTrimmedLeft (10).removeFromTop (26), juce::Justification::centredLeft);
         g.drawText ("VOICES", listPanel.withTrimmedLeft (10).removeFromTop (26), juce::Justification::centredLeft);
         g.drawText ("FILTER", filterPanel.withTrimmedLeft (10).removeFromTop (26), juce::Justification::centredLeft);
 
-        g.setFont (juce::FontOptions (11.0f));
+        g.setFont (sentenceFont (11.0f));
         g.drawText (juce::String ((int) shown.size()) + " / " + juce::String ((int) contents.entries.size())
-                        + (contents.unreadable <= 0 ? juce::String() : "  (" + juce::String (contents.unreadable) + " unreadable)")
-                        + (contents.truncated ? "  (folder too large, partly shown)" : ""),
+                        + (contents.unreadable <= 0 ? juce::String() : "  (" + Lang::tr ("読めないファイル ", "unreadable: ") + juce::String (contents.unreadable) + ")")
+                        + (contents.truncated ? Lang::tr ("  (多すぎるため一部だけ表示)", "  (folder too large, partly shown)") : juce::String()),
                     listPanel.reduced (10, 0).removeFromTop (26), juce::Justification::centredRight);
         if (const auto caption = folderCaption(); caption.isNotEmpty())
         {
@@ -282,7 +303,7 @@ public:
             g.drawFittedText (caption, listPanel.reduced (10, 0).removeFromTop (26).withTrimmedLeft (64).withTrimmedRight (110),
                               juce::Justification::centredLeft, 1, 1.0f);
         }
-        g.setFont (juce::FontOptions (12.0f));
+        g.setFont (sentenceFont (12.0f));
         for (const auto& [r, s] : sectionLabels)
             g.drawText (s, r, juce::Justification::centredLeft);
 
@@ -295,24 +316,24 @@ public:
             const bool modified = e == nullptr && isCurrentModified && isCurrentModified();
             auto r = detailBounds;
             g.setColour (text);
-            g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
-            g.drawText ((e == nullptr ? "Current voice: " : "") + info.name + (modified ? " *" : "")
+            g.setFont (uiFont (13.0f, juce::Font::bold));
+            g.drawText ((e == nullptr ? Lang::tr ("今の音色: ", "Current voice: ") : juce::String()) + info.name + (modified ? " *" : "")
                             + (info.category.isNotEmpty() ? "   [" + info.category + "]" : juce::String()),
                         r.removeFromTop (18), juce::Justification::centredLeft);
-            g.setFont (juce::FontOptions (12.0f));
+            g.setFont (Lang::isJapanese() ? sentenceFont (11.0f) : uiFont (12.0f));
             g.setColour (textDim);
             if (info.comment.isNotEmpty())
                 g.drawFittedText (info.comment, r.removeFromTop (30), juce::Justification::topLeft, 2, 1.0f);
             if (! info.tags.isEmpty())
-                g.drawText ("Tags: " + info.tags.joinIntoString (", "), r.removeFromTop (15), juce::Justification::centredLeft);
-            g.drawText (file == juce::File() ? juce::String ("No file (save it to add it to the list)")
+                g.drawText (Lang::tr ("タグ: ", "Tags: ") + info.tags.joinIntoString (", "), r.removeFromTop (15), juce::Justification::centredLeft);
+            g.drawText (file == juce::File() ? Lang::tr ("ファイルなし（保存すると一覧に出ます）", "No file (save it to add it to the list)")
                                              : (file.isAChildOf (VoiceFile::defaultFolder()) ? file.getRelativePathFrom (VoiceFile::defaultFolder())
                                                                                             : file.getFullPathName()),
                         r.removeFromTop (15), juce::Justification::centredLeft);
             if (e == nullptr)
             {
                 g.setColour (textDim.withAlpha (0.7f));
-                g.drawText ("Click a voice in the list to load it", detailBounds, juce::Justification::bottomRight);
+                g.drawText (Lang::tr ("一覧の音色をクリックすると読み込みます", "Click a voice in the list to load it"), detailBounds, juce::Justification::bottomRight);
             }
         }
     }
@@ -357,12 +378,12 @@ public:
         searchBox.setBounds (f.removeFromTop (26));
         f.removeFromTop (6);
         auto label = [&] (const juce::String& s) { sectionLabels.push_back ({ f.removeFromTop (18), s }); };
-        label ("Category (any of)");
+        label (Lang::tr ("Category（どれかに当てはまる）", "Category (any of)"));
         layoutGrid (categoryButtons, f.removeFromTop (gridHeight (categoryButtons.size())), f.getWidth());
         f.removeFromTop (6);
         clearButton.setBounds (f.removeFromBottom (24).removeFromRight (120));
         f.removeFromBottom (6);
-        label ("Tags (all of)");
+        label (Lang::tr ("Tags（すべて含む）", "Tags (all of)"));
         tagViewport.setBounds (f);
         const int w = f.getWidth() - tagViewport.getScrollBarThickness();
         tagHolder.setSize (w, gridHeight (tagButtons.size()));
@@ -380,7 +401,7 @@ private:
             if (selected)
                 g.fillAll (panelEdge);
             g.setColour (selected ? text : textDim);
-            g.setFont (juce::FontOptions (13.0f));
+            g.setFont (uiFont (13.0f));
             const auto [all, bank] = view.bankForRow (row);
             int count = 0;
             for (const auto& e : view.contents.entries)
@@ -419,7 +440,7 @@ private:
             const bool current = view.getCurrentFile && e.file == view.getCurrentFile();
             using namespace UIColours;
             g.setColour (selected || current ? text : textDim);
-            g.setFont (juce::FontOptions (13.0f, current && column == 1 ? juce::Font::bold : juce::Font::plain));
+            g.setFont (uiFont (13.0f, current && column == 1 ? juce::Font::bold : juce::Font::plain));
             juce::String s;
             switch ((VoiceLibrary::SortColumn) column)
             {
@@ -460,7 +481,8 @@ private:
         changeFolderButton { "Change Folder" }, organizeButton { "Organize" };
     std::unique_ptr<juce::FileChooser> folderChooser;
     LibraryOrganizer organizer;
-    juce::TextButton confirmSave { "Save, then Load" }, confirmDiscard { "Discard and Load" }, confirmCancel { "Cancel" };
+    juce::TextButton confirmSave, confirmDiscard, confirmCancel;  // 文言は applyLanguage
+    juce::String confirmName;
     // 編集中の音色を捨てるかの確認（一覧の下、詳しい情報の場所に重ねる）
     struct ConfirmBar final : public juce::Component
     {
@@ -473,7 +495,7 @@ private:
             g.setColour (accent);
             g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 6.0f, 1.0f);
             g.setColour (UIColours::text);
-            g.setFont (juce::FontOptions (13.0f));
+            g.setFont (sentenceFont (13.0f));
             g.drawText (text, getLocalBounds().reduced (12, 0).removeFromTop (28), juce::Justification::centredLeft);
         }
     };

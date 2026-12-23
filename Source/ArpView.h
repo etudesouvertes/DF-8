@@ -2,6 +2,8 @@
 
 #include "PluginProcessor.h"
 #include "UIColours.h"
+#include "UIFont.h"
+#include "ParamHelp.h"
 #include <set>
 
 // Arp のページ: 上の行に全体の設定、下に 32 拍の並び（VEL・GATE・OCT・STEP の 4 段）。
@@ -61,7 +63,7 @@ public:
             g.setColour (juce::Colours::white);
             g.fillRect (a);
             g.setColour (col::mute);
-            g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+            g.setFont (uiFont (12.0f, juce::Font::bold));
             g.drawText (names[lane], 0, a.getY(), kLabelW - 8, a.getHeight(), juce::Justification::centredRight);
         }
         // 長さより後ろの拍は暗く
@@ -83,7 +85,7 @@ public:
         }
 
         // 拍の番号（長さの内側は黒、今の拍は赤）
-        g.setFont (juce::FontOptions (11.5f, juce::Font::bold));
+        g.setFont (uiFont (11.5f, juce::Font::bold));
         for (int k = 0; k < pid::kArpSteps; ++k)
         {
             g.setColour (k == playing ? col::red : k < len ? col::ink : col::mute.withAlpha (0.6f));
@@ -261,50 +263,55 @@ public:
     explicit ArpView (DF8Processor& p) : proc (p), grid (p)
     {
         const auto& defs = paramDefs();
-        auto toggle = [this, &defs] (juce::TextButton& b, int index, juce::Colour on, const juce::String& tip)
+        auto toggle = [this, &defs] (juce::TextButton& b, int index, juce::Colour on)
         {
             b.setClickingTogglesState (true);
             b.setColour (juce::TextButton::buttonOnColourId, on);
             b.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
-            b.setTooltip (tip);
             b.setWantsKeyboardFocus (false);
             addAndMakeVisible (b);
             buttonAtts.push_back (std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, defs[(size_t) index].id, b));
         };
-        toggle (onButton, pid::arpOn, col::red, "Turn the arpeggiator on or off (saved with the voice)");
-        toggle (latchButton, pid::arpLatch, col::ink, "Keep playing after the keys are released. A new chord replaces the old one");
+        toggle (onButton, pid::arpOn, col::red);
+        toggle (latchButton, pid::arpLatch, col::ink);
 
-        for (auto [box, index, tip] : { std::tuple<juce::ComboBox*, int, const char*> { &modeBox, pid::arpMode, "Order of the notes (Chord plays all held notes on every step)" },
-                                        { &octBox, pid::arpOct, "Number of octaves to go up through" },
-                                        { &rateBox, pid::arpRate, "Length of one step (T = triplet)" } })
+        for (auto [box, index] : { std::pair<juce::ComboBox*, int> { &modeBox, pid::arpMode }, { &octBox, pid::arpOct }, { &rateBox, pid::arpRate } })
         {
             box->addItemList (defs[(size_t) index].choices, 1);
-            box->setTooltip (tip);
             box->setWantsKeyboardFocus (false);
             addAndMakeVisible (*box);
             comboAtts.push_back (std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, defs[(size_t) index].id, *box));
         }
-        for (auto [s, index, tip] : { std::tuple<juce::Slider*, int, const char*> { &lengthSlider, pid::arpLen, "Number of steps before the pattern repeats (or click a step number)" },
-                                      { &swingSlider, pid::arpSwing, "Delay every second step (up to half a step)" },
-                                      { &tempoSlider, pid::arpBpm, "Tempo when the host does not give one (Standalone)" } })
+        for (auto [s, index] : { std::pair<juce::Slider*, int> { &lengthSlider, pid::arpLen }, { &swingSlider, pid::arpSwing }, { &tempoSlider, pid::arpBpm } })
         {
             s->setSliderStyle (juce::Slider::RotaryVerticalDrag);
             s->setRotaryParameters (juce::MathConstants<float>::pi * 1.25f, juce::MathConstants<float>::pi * 2.75f, true);
             s->setTextBoxStyle (juce::Slider::TextBoxBelow, false, 70, 16);
             s->setMouseDragSensitivity (180);
             s->setVelocityModeParameters (0.6, 1, 0.08, true, juce::ModifierKeys::shiftModifier);
-            s->setTooltip (tip);
             s->setWantsKeyboardFocus (false);
             addAndMakeVisible (*s);
             sliderAtts.push_back (std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, defs[(size_t) index].id, *s));
             s->setDoubleClickReturnValue (true, defs[(size_t) index].def);
         }
 
-        resetButton.setTooltip ("Set every step back to play, full velocity, half gate, no octave shift");
         resetButton.setWantsKeyboardFocus (false);
         resetButton.onClick = [this] { proc.resetArpSteps(); };
         addAndMakeVisible (resetButton);
         addAndMakeVisible (grid);
+        applyLanguage();
+    }
+
+    // 説明を今の言語に入れ直す（最初と、切り替えたとき）
+    void applyLanguage()
+    {
+        for (auto [c, index] : { std::pair<juce::SettableTooltipClient*, int> { &onButton, pid::arpOn }, { &latchButton, pid::arpLatch }, { &modeBox, pid::arpMode },
+                                 { &octBox, pid::arpOct }, { &rateBox, pid::arpRate }, { &lengthSlider, pid::arpLen }, { &swingSlider, pid::arpSwing } })
+            c->setTooltip (ParamHelp::text (index));
+        resetButton.setTooltip (Lang::tr ("全部のステップを初期値に戻す（鳴らす、強さは最大、長さは半分、オクターブの上げ下げなし）",
+                                          "Set every step back to play, full velocity, half gate, no octave shift"));
+        updateTempoTooltip();
+        repaint();
     }
 
     // ボタンやメニューをクリックしても、キー入力は鍵盤（PC キーボードで弾く）に残す。
@@ -336,15 +343,16 @@ public:
         g.setColour (col::line);
         g.drawRoundedRectangle (b.reduced (0.5f), 10.0f, 1.0f);
         g.setColour (col::mute);
-        g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+        g.setFont (uiFont (12.0f, juce::Font::bold));
         g.drawText ("ARPEGGIATOR", 10, 6, 200, 14, juce::Justification::centredLeft);
 
-        g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+        g.setFont (uiFont (13.0f, juce::Font::bold));
         for (auto& [c, text] : labels())
             g.drawText (text, c->getX() - 6, labelY, c->getWidth() + 12, 16, juce::Justification::centred);
 
-        g.setFont (juce::FontOptions (12.0f));
-        g.drawFittedText ("Drag in the lanes to draw; double-click resets a step.\nTop of GATE = Tie (legato into the next step).\nClick a step number to set the length.",
+        g.setFont (sentenceFont (12.0f));
+        g.drawFittedText (Lang::tr ("段の中をなぞって描く。ダブルクリックで初期値に。\nGATE のいちばん上は Tie（次のステップへつながる）。\n番号をクリックすると、そこまでの長さに。",
+                                    "Drag in the lanes to draw; double-click resets a step.\nTop of GATE = Tie (legato into the next step).\nClick a step number to set the length."),
                           hintArea, juce::Justification::centredLeft, 3);
     }
 
@@ -390,6 +398,12 @@ private:
                  { &lengthSlider, "Length" }, { &swingSlider, "Swing" }, { &tempoSlider, host > 0.0f ? "Tempo (Host)" : "Tempo" } };
     }
 
+    void updateTempoTooltip()
+    {
+        tempoSlider.setTooltip (shownHostBpm > 0.0f ? Lang::tr ("DAW のテンポに合わせています: ", "Following the host tempo: ") + juce::String (shownHostBpm, 1) + " BPM"
+                                                    : ParamHelp::text (pid::arpBpm));
+    }
+
     void timerCallback() override
     {
         // 拍の値・長さ・今の拍が変わったら描き直す
@@ -412,8 +426,7 @@ private:
             shownHostBpm = host;
             tempoSlider.setEnabled (host <= 0.0f);
             tempoSlider.setAlpha (host > 0.0f ? 0.4f : 1.0f);
-            tempoSlider.setTooltip (host > 0.0f ? "Following the host tempo: " + juce::String (host, 1) + " BPM"
-                                                : juce::String ("Tempo when the host does not give one (Standalone)"));
+            updateTempoTooltip();
             repaint();
         }
     }

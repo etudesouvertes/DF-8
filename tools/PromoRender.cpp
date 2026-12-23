@@ -339,6 +339,7 @@ int main (int argc, char** argv)
         return 1;
     }
     juce::ScopedJuceInitialiser_GUI juceInit;
+    Lang::set (Lang::Id::en, false);  // 画面は英語で（OS の言語に左右されないように）
     FactoryVoices::autoInstallEnabled() = false;  // 本物の Documents に書き出さない
     const auto cwd = juce::File::getCurrentWorkingDirectory();
     const auto script = cwd.getChildFile (argv[1]);

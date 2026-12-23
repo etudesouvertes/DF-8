@@ -2,8 +2,10 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "UIColours.h"
+#include "UIFont.h"
 #include "VoiceLibrary.h"
 #include "FactoryVoices.h"
+#include "Lang.h"
 
 // 「Save As」の画面（エディター全体に重ねて表示）。名前・バンク・カテゴリー・タグ・メモを入力する
 class VoiceSaveDialog final : public juce::Component
@@ -16,7 +18,6 @@ public:
     VoiceSaveDialog()
     {
         styleEditor (nameEditor);
-        nameEditor.setTextToShowWhenEmpty ("Voice name", UIColours::textDim);
         nameEditor.onTextChange = [this] { confirmOverwrite = false; updateSaveButton(); };
         nameEditor.onReturnKey = [this] { save(); };
         nameEditor.onEscapeKey = [this] { cancel(); };
@@ -30,7 +31,6 @@ public:
         addAndMakeVisible (categoryBox);
 
         styleEditor (commentEditor);
-        commentEditor.setTextToShowWhenEmpty ("Comment (optional)", UIColours::textDim);
         commentEditor.setMultiLine (true, true);
         commentEditor.setReturnKeyStartsNewLine (true);
         commentEditor.onEscapeKey = [this] { cancel(); };
@@ -45,10 +45,8 @@ public:
         cancelButton.onClick = [this] { cancel(); };
 
         warningLabel.setColour (juce::Label::textColourId, UIColours::accent);
-        warningLabel.setFont (juce::FontOptions (12.0f));
         addAndMakeVisible (warningLabel);
         folderLabel.setColour (juce::Label::textColourId, UIColours::textDim);
-        folderLabel.setFont (juce::FontOptions (12.0f));
         addAndMakeVisible (folderLabel);
     }
 
@@ -73,17 +71,21 @@ public:
                     bankNames.add (dir.getFileName());
         bankNames.sortNatural();
         bankBox.clear (juce::dontSendNotification);
-        bankBox.addItem ("Unsorted (top of the voice folder)", 1);
+        bankBox.addItem (Lang::tr ("Unsorted（音色フォルダーの直下）", "Unsorted (top of the voice folder)"), 1);
         for (int i = 0; i < bankNames.size(); ++i)
             bankBox.addItem (bankNames[i], i + 2);
         const bool outside = file.existsAsFile() && ! file.isAChildOf (root);
         if (outside)
-            bankBox.addItem ("Same place as the opened file", kOutsideId);
+            bankBox.addItem (Lang::tr ("開いたファイルと同じ場所", "Same place as the opened file"), kOutsideId);
         const int bankIndex = bankNames.indexOf (VoiceLibrary::bankOf (file, root));
         bankBox.setSelectedId (outside ? kOutsideId : (file.isAChildOf (root) && bankIndex >= 0 ? bankIndex + 2 : 1),
                                juce::dontSendNotification);
         updateFolder();
 
+        warningLabel.setFont (sentenceFont (12.0f));
+        folderLabel.setFont (sentenceFont (12.0f));
+        nameEditor.setTextToShowWhenEmpty (Lang::tr ("音色の名前", "Voice name"), UIColours::textDim);
+        commentEditor.setTextToShowWhenEmpty (Lang::tr ("メモ（なくてもよい）", "Comment (optional)"), UIColours::textDim);
         nameEditor.setText (info.name == "Init" ? juce::String() : info.name, juce::dontSendNotification);
         const int cat = VoiceFile::categories().indexOf (info.category);
         categoryBox.setSelectedId (cat >= 0 ? cat + 2 : 1, juce::dontSendNotification);
@@ -129,9 +131,9 @@ public:
         g.drawRoundedRectangle (box.reduced (0.5f), 8.0f, 1.0f);
 
         g.setColour (text);
-        g.setFont (juce::FontOptions (15.0f, juce::Font::bold));
+        g.setFont (uiFont (15.0f, juce::Font::bold));
         g.drawText ("Save As", box.reduced (16.0f, 0.0f).removeFromTop (40.0f), juce::Justification::centredLeft);
-        g.setFont (juce::FontOptions (13.0f));
+        g.setFont (uiFont (13.0f));
         g.setColour (textDim);
         for (const auto& [r, s] : labels)
             g.drawText (s, r, juce::Justification::centredLeft);
@@ -206,7 +208,7 @@ private:
         }
         else
             folder = root;
-        folderLabel.setText ("Save to: " + folder.getFullPathName(), juce::dontSendNotification);
+        folderLabel.setText (Lang::tr ("保存先: ", "Save to: ") + folder.getFullPathName(), juce::dontSendNotification);
         confirmOverwrite = false;
         updateSaveButton();
     }
@@ -222,7 +224,7 @@ private:
         e.setColour (juce::TextEditor::backgroundColourId, juce::Colours::white);
         e.setColour (juce::TextEditor::textColourId, UIColours::text);
         e.setColour (juce::TextEditor::outlineColourId, UIColours::panelEdge);
-        e.setFont (juce::FontOptions (14.0f));
+        e.setFont (uiFont (14.0f));
     }
 
     void updateSaveButton()
@@ -233,10 +235,11 @@ private:
         saveButton.setEnabled (hasName);
         saveButton.setButtonText (clash && confirmOverwrite ? "Overwrite" : "Save");
         // Factory は更新で上書きされるので、保存先が Factory なら知らせる
-        const juce::String factory = FactoryVoices::contains (folder) ? "Factory is overwritten by updates. Save to another bank. " : "";
+        const juce::String factory = FactoryVoices::contains (folder) ? Lang::tr ("Factory は更新で上書きされます。別のバンクに保存してください。", "Factory is overwritten by updates. Save to another bank. ") : juce::String();
         warningLabel.setText (factory
                                   + (! clash ? juce::String()
-                                             : (confirmOverwrite ? "Press again to overwrite: " : "A file with this name exists: ")
+                                             : (confirmOverwrite ? Lang::tr ("もう一度押すと上書きします: ", "Press again to overwrite: ")
+                                                                 : Lang::tr ("同じ名前のファイルがあります: ", "A file with this name exists: "))
                                                    + file.getFileName()),
                               juce::dontSendNotification);
     }

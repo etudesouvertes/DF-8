@@ -2,6 +2,8 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "UIColours.h"
+#include "UIFont.h"
+#include "Lang.h"
 
 // 編集中の音色を手放す前の確認（エディター全体に重ねて表示）。保存してから進む / 破棄して進む / キャンセル
 class VoiceConfirmDialog final : public juce::Component
@@ -25,7 +27,8 @@ public:
     // saveText / discardText = ボタンの文言（"Save, then Open" など）
     void open (const juce::String& name, const juce::String& saveText, const juce::String& discardText)
     {
-        text = "The voice \"" + name + "\" has unsaved changes";
+        text = Lang::tr ("音色「", "The voice \"") + name + Lang::tr ("」は保存されていません", "\" has unsaved changes");
+        cancelButton.setButtonText (Lang::tr ("キャンセル", "Cancel"));
         saveButton.setButtonText (saveText);
         discardButton.setButtonText (discardText);
         setVisible (true);
@@ -49,7 +52,7 @@ public:
         g.setColour (panelEdge);
         g.drawRoundedRectangle (box.reduced (0.5f), 8.0f, 1.0f);
         g.setColour (UIColours::text);
-        g.setFont (juce::FontOptions (14.0f));
+        g.setFont (sentenceFont (14.0f));
         g.drawText (text, box.reduced (16.0f, 0.0f).removeFromTop (52.0f), juce::Justification::centredLeft);
     }
 
@@ -69,7 +72,7 @@ public:
 
 private:
     juce::String text;
-    juce::TextButton saveButton, discardButton, cancelButton { "Cancel" };
+    juce::TextButton saveButton, discardButton, cancelButton;
 
     juce::Rectangle<int> boxBounds() const
     {

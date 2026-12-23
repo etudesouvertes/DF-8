@@ -26,7 +26,7 @@ juce_add_plugin(DF8
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Icons/etudesouvertes-dark.svg"
     ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Icons/etudesouvertes-dark.svg")
 
-# About の画面のロゴ（今は未使用。About を作るときに使う）
+# About の画面のロゴ
 juce_add_binary_data(DF8Brand
     HEADER_NAME BrandData.h
     NAMESPACE BrandData
@@ -99,4 +99,12 @@ target_include_directories(DF8PromoRender PRIVATE Source)
 target_link_libraries(DF8PromoRender PRIVATE DF8 juce::juce_audio_formats)
 if(MSVC)
     target_compile_options(DF8PromoRender PRIVATE /utf-8)
+endif()
+
+# マニュアルの図とパラメーターの一覧（docs/manual/images と params.tsv）を、本物の画面から作る
+add_executable(DF8ManualShots tools/ManualShots.cpp)
+target_include_directories(DF8ManualShots PRIVATE Source)
+target_link_libraries(DF8ManualShots PRIVATE DF8 juce::juce_audio_formats)
+if(MSVC)
+    target_compile_options(DF8ManualShots PRIVATE /utf-8)
 endif()

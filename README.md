@@ -39,7 +39,9 @@
 - 上の帯：ランダム生成（Random）、元に戻す / やり直し（Undo / Redo。Ctrl+Z / Ctrl+Y）、Panic（鳴っている音、ペダルや Latch で残した音、ディレイとリバーブの余韻を、すぐに全部止める）
 - MIDI：ノート、ベロシティ、ピッチベンド、モジュレーションホイール（CC 1）、サステイン（CC 64）、アフタータッチ（鍵ごと・チャンネル。アルペジエーターの音には、いちばん強く押した鍵の値が効きます）。All Notes Off（CC 123）は全部の鍵を離したのと同じ（余韻は残る）、All Sound Off（CC 120）は Panic と同じ、Reset All Controllers（CC 121）はホイール・ベンド・ペダル・アフタータッチを戻します
 - DAW のバイパス：短くフェードして止め、余韻も空にします。バイパスのあいだに離した鍵やペダルも覚えているので、戻したときに鳴り続けません
-- Mini Keyboard：窓の下の鍵盤（C1〜C8）。上の帯のボタンで出し入れし、隠すとその分だけ窓が低くなります。隠しても PC キーボードで弾けます。DAW では最初は隠し、Standalone では出します（BZ-16 と同じ）。出しているかどうかはプロジェクトに保存します
+- JA / EN：つまみやボタンに重ねたときの説明と、知らせ・確認の文の言語です（settings.json の `language`。初めは OS の表示言語）。つまみ・ボタン・ページの名前は英語のままです。つまみの説明は `Source/ParamHelp.h` に日英を並べて書いています
+- About：版、ライセンス、ソースコードへのリンク、音色のフォルダー
+- Mini Keyboard：窓の下の鍵盤（C1〜C8）。上の帯のボタンで出し入れし、隠すとその分だけ窓が低くなります。隠しても PC キーボードで弾けます。並びは AD-6 と同じで、下の段（Z の列）は C4 から、上の段（Q の列）は C5 から。鍵盤の左の PC Key か ← → で 1 オクターブずつ動かせ、プロジェクトに保存します。DAW では最初は隠し、Standalone では出します（BZ-16 と同じ）。出しているかどうかはプロジェクトに保存します
 - Mini Scope：鍵盤の上の帯に、出力の波形（2 周期ぶんを止めて表示）とスペクトル（マウスを重ねるとピークの周波数と音名）を出します（AD-6・BZ-16 と同じ）。上の帯のボタンで出し入れし、隠すとその分だけ窓が低くなります。最初は出しています。出しているかどうかはプロジェクトに保存します
 - Scope のページ：上の帯の「Scope」で、つまみの 4 段と Mini Scope の帯の場所に大きな波形とスペクトルを開きます（AD-6・BZ-16 と同じ。開いている間は Mini Scope を隠します。Span・Normalize・Freeze、スペクトルにマウスを重ねるとピーク）。「3D」に切り替えると、過去 3 秒の波形とスペクトルを奥へ重ねて描き（手前が今、奥ほど古い）、音の時間的な変化が見えます。2D / 3D はプロジェクトに保存します
 
@@ -74,6 +76,11 @@ cmake --build build --config Release --target DF8_VST3 DF8_Standalone DF8EngineT
 
 ## 紹介動画
 `python tools/make_promo.py <出力フォルダー>` で、紹介動画（`DF-8_intro.mp4`、約 3 分 40 秒）を作ります。中身は、系統ごとの音色めぐり、Scope ページ、音を作る場面（裸のノコギリ波からベース、パルス波からパッド。矢印がつまみを回します）、Arp ページで並びを描く場面、アルペジエーターの音色、機能の一覧です。始めと終わりは AD-6・BZ-16 と同じ Études ouvertes のマークと製品名で、マークの青い点に合わせてサウンドロゴ（8 声を重ねた A4。音色は `tools/promo/Sound Logo.df8`）が鳴ります。台本どおりに本物の音源と画面で鳴らし（`DF8PromoRender`、BZ-16 の台本と同じ考え方）、ffmpeg で MP4 にまとめます。コマは分けて同時に描きます（`--jobs`）。`--audio` を付けると音だけを書き出します（音量の確認用）。先に `DF8PromoRender` をビルドし、ffmpeg は `--ffmpeg`・環境変数 `FFMPEG`・imageio-ffmpeg・PATH の順に探します
+
+## ユーザーマニュアル
+本文は [docs/manual/manual.ja.md](docs/manual/manual.ja.md)（日本語）と [docs/manual/manual.en.md](docs/manual/manual.en.md)（英語）です。`python tools/build_manual.py` で、図も入った 1 つの HTML を言語ごとに `build/manual` へ作ります。pandoc が必要で、環境変数 `PANDOC`・PATH の順に探します。
+
+図と、付録のつまみの一覧（`params.tsv`）は、本物の画面と音源から作ります。画面やつまみを変えたら、`DF8ManualShots` をビルドして `DF8ManualShots <空の音色フォルダー> docs/manual` で作り直します。Save As の図には音色フォルダーの場所が写るので、個人名の入らない場所を渡します。
 
 ## ライセンス
 DF-8 は [GNU Affero General Public License v3](LICENSE)（AGPLv3）で公開するフリーソフトウェアです。無料で使え、改変・再配布もできます。改変したものを配るときは、同じ AGPLv3 でソースも公開してください。DF-8 で作った音や音色は、ご自由にお使いください。

@@ -6,6 +6,9 @@
 #include "ScopeView.h"
 #include "ArpView.h"
 #include "FxView.h"
+#include "PlayKeyboard.h"
+#include "LanguageSwitch.h"
+#include "AboutDialog.h"
 
 class DF8Look : public juce::LookAndFeel_V4
 {
@@ -16,6 +19,10 @@ public:
     void drawComboBox (juce::Graphics&, int w, int h, bool down, int bx, int by, int bw, int bh, juce::ComboBox&) override;
     juce::Font getComboBoxFont (juce::ComboBox&) override;
     void positionComboBoxText (juce::ComboBox&, juce::Label&) override;
+    juce::Font getTextButtonFont (juce::TextButton&, int buttonHeight) override;
+    // マウスを重ねたときの説明: 1 行目（つまみの正式な名前など）は太字
+    juce::Rectangle<int> getTooltipBounds (const juce::String& tip, juce::Point<int> pos, juce::Rectangle<int> area) override;
+    void drawTooltip (juce::Graphics&, const juce::String& tip, int w, int h) override;
 };
 
 class DF8Editor : public juce::AudioProcessorEditor, private juce::Timer
@@ -62,6 +69,20 @@ public:
     void setModShown (bool shown);
     bool isModShown() const { return touchMeter.isVisible(); }
     juce::ComboBox& getTuneBox() { return tuneBox; }  // 確認用ツール向け
+    void setPcKeyOctave (int octave);  // PC キーボードの Z で鳴る音
+    void focusKeyboard();
+    void focusKeyboardIfUnclaimed();
+    PlayKeyboard& getKeyboard() { return keyboard; }    // 確認用ツール向け
+    AboutDialog& getAboutDialog() { return aboutDialog; }  // 確認用ツール向け
+    // クリックした部品がキー入力を受けないとき、JUCE がほかの部品（つまみの値の欄など）を探して渡さないように
+    std::unique_ptr<juce::ComponentTraverser> createKeyboardFocusTraverser() override
+    {
+        struct NoDefault final : juce::KeyboardFocusTraverser
+        {
+            juce::Component* getDefaultComponent (juce::Component*) override { return nullptr; }
+        };
+        return std::make_unique<NoDefault>();
+    }
     void saveVoice();     // 上書き保存。ファイルがない・Factory の音色なら Save As
     void saveVoiceAs();
     void openVoiceFile(); // ファイルを選ぶ画面
@@ -129,7 +150,7 @@ private:
     void saveThen (std::function<void()> action, std::function<void()> cancelled);
     void chooseLibraryVoice (const juce::File& file);
     void loadLibraryVoice (const juce::File& file);
-    bool dialogShowing() const { return saveDialog.isVisible() || confirmDialog.isVisible(); }
+    bool dialogShowing() const { return saveDialog.isVisible() || confirmDialog.isVisible() || aboutDialog.isVisible(); }
 
     DF8Processor& proc;
     DF8Look look;
@@ -162,13 +183,27 @@ private:
     void refreshTuneBox();
     bool shownArpOn = false;
     juce::Rectangle<int> pageArea, scopeArea;  // Library・Scope のページの場所
-    juce::MidiKeyboardComponent keyboard;
+    PlayKeyboard keyboard;
+    juce::Label pcKeyLabel;
+    juce::ComboBox pcKeyBox;
+    LanguageSwitch languageSwitch;
+    juce::TextButton aboutButton { "About" };
+    int shownLangVersion = -1;
+    void applyLanguage();
+    struct ClickFocus final : public juce::MouseListener
+    {
+        explicit ClickFocus (DF8Editor& e) : editor (e) {}
+        void mouseDown (const juce::MouseEvent& e) override;
+        DF8Editor& editor;
+    };
+    ClickFocus clickFocus { *this };
     juce::Rectangle<int> ledArea, statusArea;
     int lastStates[df8::Engine::N] {};
 
     LibraryView library;
     VoiceSaveDialog saveDialog;
     VoiceConfirmDialog confirmDialog;
+    AboutDialog aboutDialog;
     std::unique_ptr<juce::FileChooser> fileChooser;
     std::function<void()> pendingAction, pendingCancel;  // 確認の先の動作
     std::function<void()> afterSave, afterSaveCancel;    // 確認から Save As を開いたときの先の動作

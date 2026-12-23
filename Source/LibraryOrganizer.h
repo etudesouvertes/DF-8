@@ -2,7 +2,9 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "UIColours.h"
+#include "UIFont.h"
 #include "VoiceLibrary.h"
+#include "Lang.h"
 
 // 整理画面（Library ページの「Organize」で切り替える。AD-6 の LibraryOrganizer.h と同じ形）。
 //   左右 2 列: バンクを選んで音色を移動・コピー。バンクの作成・名前変更・削除（空のときだけ）
@@ -26,7 +28,7 @@ public:
         e.setColour (juce::TextEditor::backgroundColourId, juce::Colours::white);
         e.setColour (juce::TextEditor::textColourId, UIColours::text);
         e.setColour (juce::TextEditor::outlineColourId, UIColours::panelEdge);
-        e.setFont (juce::FontOptions (13.0f));
+        e.setFont (uiFont (13.0f));
     }
 
     //==========================================================================
@@ -95,7 +97,7 @@ public:
             g.setColour (panelEdge);
             g.drawRoundedRectangle (box.reduced (0.5f), 8.0f, 1.0f);
             g.setColour (UIColours::text);
-            g.setFont (juce::FontOptions (13.0f));
+            g.setFont (sentenceFont (13.0f));
             g.drawFittedText (text, boxBounds().reduced (16, 0).removeFromTop (56).withTrimmedTop (10), juce::Justification::topLeft, 3, 1.0f);
         }
 
@@ -162,14 +164,18 @@ public:
                 styleButton (*b);
                 addAndMakeVisible (*b);
             }
-            newBank.setTooltip ("Create a new bank (folder)");
-            renameBank.setTooltip ("Rename this bank");
-            deleteBank.setTooltip ("Delete this bank (only when empty)");
             newBank.onClick = [this] { owner.askNewBank (*this); };
             renameBank.onClick = [this] { owner.askRenameBank (*this); };
             deleteBank.onClick = [this] { owner.askDeleteBank (*this); };
         }
         ~Column() override { list.setModel (nullptr); }
+
+        void applyLanguage()
+        {
+            newBank.setTooltip (Lang::tr ("新しいバンク（フォルダー）を作る", "Create a new bank (folder)"));
+            renameBank.setTooltip (Lang::tr ("このバンクの名前を変える", "Rename this bank"));
+            deleteBank.setTooltip (Lang::tr ("このバンクを削除する（空のときだけ）", "Delete this bank (only when empty)"));
+        }
 
         juce::String bank;  // 空文字 = 未分類
         std::vector<const VoiceLibrary::Entry*> shown;
@@ -273,10 +279,10 @@ public:
             const auto& e = *shown[(size_t) row];
             const bool current = owner.getCurrentFile && e.file == owner.getCurrentFile();
             g.setColour (selected || current ? text : textDim);
-            g.setFont (juce::FontOptions (13.0f, current ? juce::Font::bold : juce::Font::plain));
+            g.setFont (uiFont (13.0f, current ? juce::Font::bold : juce::Font::plain));
             const int nameW = juce::jmin (170, w / 2);
             g.drawText ((current ? juce::String::fromUTF8 ("\xe2\x96\xb6 ") : juce::String ("   ")) + e.info.name, 4, 0, nameW, h, juce::Justification::centredLeft, true);
-            g.setFont (juce::FontOptions (11.0f));
+            g.setFont (uiFont (11.0f));
             g.setColour (textDim);
             g.drawText (e.info.category + (e.info.tags.isEmpty() ? juce::String() : "  " + e.info.tags.joinIntoString (", ")),
                         nameW + 8, 0, w - nameW - 12, h, juce::Justification::centredLeft, true);
@@ -331,13 +337,9 @@ public:
         tagList.setWantsKeyboardFocus (false);
         addAndMakeVisible (tagList);
         styleEditor (tagInput);
-        tagInput.setTextToShowWhenEmpty ("Tag name", UIColours::textDim);
         tagInput.onReturnKey = [this] { unfocusAllComponents(); };
         tagInput.onEscapeKey = [this] { unfocusAllComponents(); };
         addAndMakeVisible (tagInput);
-        tagAddButton.setTooltip ("Add the typed tag to the list (if empty, the selected tag that is not in the list)");
-        tagRenameButton.setTooltip ("Rename the selected tag to the typed name, merging if it exists. Voice files are rewritten too");
-        tagDeleteButton.setTooltip ("Remove the selected tag from the list and from voice files");
         tagAddButton.onClick = [this] { addTagCandidate (tagInput.getText().isNotEmpty() ? tagInput.getText() : selectedTag()); };
         tagRenameButton.onClick = [this] { askRenameTag (selectedTag(), tagInput.getText()); };
         tagDeleteButton.onClick = [this] { askDeleteTag (selectedTag()); };
@@ -414,15 +416,16 @@ public:
             }
             rescanAndSelect (to == &left ? done : left.selectedFiles(), to == &right ? done : right.selectedFiles());
             if (failed > 0)
-                showMessage ("Could not " + juce::String (move ? "move " : "copy ") + juce::String (failed) + " voice(s)");
+                showMessage (juce::String (failed) + (move ? Lang::tr (" 音色を移動できませんでした", " voice(s) could not be moved")
+                                                         : Lang::tr (" 音色をコピーできませんでした", " voice(s) could not be copied")));
         };
         if (collisions == 0)
         {
             run (true);
             return;
         }
-        prompt.open (juce::String (collisions) + " voice(s) with the same name already in the destination bank",
-                     { "Add Number", "Overwrite", "Cancel" },
+        prompt.open (Lang::tr ("移す先のバンクに、同じ名前の音色があります: ", "Voices with the same name already in the destination bank: ") + juce::String (collisions),
+                     { Lang::tr ("番号を付ける", "Add Number"), Lang::tr ("上書き", "Overwrite"), cancelText() },
                      [run] (int i, const juce::String&)
                      {
                          if (i == 0)
@@ -449,13 +452,28 @@ public:
         applyToSelection ([tag] (VoiceFile::Info& i) { i.tags.removeString (tag); });
     }
 
+    // 文言を今の言語に入れ直す（LibraryView から）
+    void applyLanguage()
+    {
+        using Lang::tr;
+        left.applyLanguage();
+        right.applyLanguage();
+        tagInput.setTextToShowWhenEmpty (tr ("タグの名前", "Tag name"), UIColours::textDim);
+        tagAddButton.setTooltip (tr ("打ち込んだタグを一覧に加える（空なら、選んだ「一覧にない」タグを加える）",
+                                     "Add the typed tag to the list (if empty, the selected tag that is not in the list)"));
+        tagRenameButton.setTooltip (tr ("選んだタグを、打ち込んだ名前に変える。同じ名前があればまとめる。音色ファイルも書き換える",
+                                        "Rename the selected tag to the typed name, merging if it exists. Voice files are rewritten too"));
+        tagDeleteButton.setTooltip (tr ("選んだタグを、一覧と音色ファイルから外す", "Remove the selected tag from the list and from voice files"));
+        repaint();
+    }
+
     void askDeleteSelection()
     {
         const auto files = active->selectedFiles();
         if (files.isEmpty())
             return;
-        prompt.open ("Move " + juce::String (files.size()) + " selected voice(s) to the Recycle Bin",
-                     { "Delete", {}, "Cancel" },
+        prompt.open (Lang::tr ("選んだ音色をごみ箱に入れます: ", "Move the selected voices to the Recycle Bin: ") + juce::String (files.size()),
+                     { deleteText(), {}, cancelText() },
                      [this, files] (int i, const juce::String&)
                      {
                          if (i != 0)
@@ -471,7 +489,7 @@ public:
                          }
                          rescan();
                          if (failed > 0)
-                             showMessage ("Could not delete " + juce::String (failed) + " voice(s)");
+                             showMessage (juce::String (failed) + Lang::tr (" 音色を削除できませんでした", " voice(s) could not be deleted"));
                      });
     }
 
@@ -479,7 +497,7 @@ public:
     // バンク
     void askNewBank (Column& col)
     {
-        prompt.open ("Name of the new bank", { "Create", {}, "Cancel" },
+        prompt.open (Lang::tr ("新しいバンクの名前", "Name of the new bank"), { Lang::tr ("作る", "Create"), {}, cancelText() },
                      [this, &col] (int i, const juce::String& name) { if (i == 0) createBank (col, name); }, true);
     }
 
@@ -487,12 +505,12 @@ public:
     {
         const auto name = nameIn.trim();
         if (! VoiceLibrary::isLegalBankName (name))
-            return showMessage ("The bank name contains characters that cannot be used: " + name);
+            return showMessage (Lang::tr ("バンクの名前に使えない文字があります: ", "The bank name contains characters that cannot be used: ") + name);
         const auto dir = VoiceLibrary::bankFolder (name);
         if (dir.exists())
-            return showMessage ("A bank with this name already exists: " + name);
+            return showMessage (Lang::tr ("同じ名前のバンクがあります: ", "A bank with this name already exists: ") + name);
         if (! dir.createDirectory())
-            return showMessage ("Could not create the bank: " + dir.getFullPathName());
+            return showMessage (Lang::tr ("バンクを作れませんでした: ", "Could not create the bank: ") + dir.getFullPathName());
         col.bank = name;
         rescan();
         return true;
@@ -502,7 +520,7 @@ public:
     {
         if (col.bank.isEmpty())
             return;
-        prompt.open ("New name for the bank \"" + col.bank + "\"", { "Rename", {}, "Cancel" },
+        prompt.open (Lang::tr ("バンクの新しい名前: ", "New name for the bank: ") + col.bank, { renameText(), {}, cancelText() },
                      [this, &col] (int i, const juce::String& name) { if (i == 0) renameBank (col, name); }, true, col.bank);
     }
 
@@ -513,15 +531,16 @@ public:
         if (oldName.isEmpty() || name == oldName)
             return false;
         if (! VoiceLibrary::isLegalBankName (name))
-            return showMessage ("The bank name contains characters that cannot be used: " + name);
+            return showMessage (Lang::tr ("バンクの名前に使えない文字があります: ", "The bank name contains characters that cannot be used: ") + name);
         const auto oldDir = VoiceLibrary::bankFolder (oldName), newDir = VoiceLibrary::bankFolder (name);
         if (newDir.exists())  // 大文字小文字だけの変更も、いったん別の名前を経由してもらう
-            return showMessage ("A bank with this name already exists: " + name);
+            return showMessage (Lang::tr ("同じ名前のバンクがあります: ", "A bank with this name already exists: ") + name);
         const auto current = currentFile();
         const bool currentInside = current.isAChildOf (oldDir);
         const auto rel = current.getRelativePathFrom (oldDir);
         if (! oldDir.moveFileTo (newDir))
-            return showMessage ("Could not rename the bank (check that no app has its files open)");
+            return showMessage (Lang::tr ("バンクの名前を変えられませんでした（中のファイルをほかのアプリが開いていないか確かめてください）",
+                                          "Could not rename the bank (check that no app has its files open)"));
         for (auto* c : { &left, &right })
             if (c->bank == oldName)
                 c->bank = name;
@@ -537,10 +556,10 @@ public:
             return;
         if (! VoiceLibrary::isBankEmpty (col.bank))
         {
-            showMessage ("Only empty banks can be deleted. Move or delete its voices first");
+            showMessage (Lang::tr ("削除できるのは空のバンクだけです。先に中の音色を移すか削除してください", "Only empty banks can be deleted. Move or delete its voices first"));
             return;
         }
-        prompt.open ("Delete the bank \"" + col.bank + "\"", { "Delete", {}, "Cancel" },
+        prompt.open (Lang::tr ("バンクを削除します: ", "Delete the bank: ") + col.bank, { deleteText(), {}, cancelText() },
                      [this, &col] (int i, const juce::String&) { if (i == 0) deleteBank (col); });
     }
 
@@ -548,7 +567,7 @@ public:
     {
         const auto bank = col.bank;
         if (! VoiceLibrary::isBankEmpty (bank) || ! VoiceLibrary::bankFolder (bank).deleteFile())
-            return showMessage ("Could not delete the bank: " + bank);
+            return showMessage (Lang::tr ("バンクを削除できませんでした: ", "Could not delete the bank: ") + bank);
         for (auto* c : { &left, &right })
             if (c->bank == bank)
                 c->bank = {};
@@ -565,7 +584,7 @@ public:
             return;
         if (candidates.contains (name))
         {
-            showMessage ("Already in the tag list: " + name);
+            showMessage (Lang::tr ("すでにタグの一覧にあります: ", "Already in the tag list: ") + name);
             return;
         }
         candidates.add (name);
@@ -589,10 +608,14 @@ public:
             return;
         }
         const auto q = [] (const juce::String& s) { return "\"" + s + "\""; };
-        const auto message = merge ? q (to) + " already exists. Merge " + q (from) + " into " + q (to) + ". "
-                                   : "Rename the tag " + q (from) + " to " + q (to) + ". ";
-        prompt.open (message + juce::String (n) + " voice file(s) will be rewritten",
-                     { merge ? "Merge" : "Rename", {}, "Cancel" },
+        const auto message = Lang::isJapanese()
+            ? (merge ? q (to) + Lang::tr (" はすでにあります。", "") + q (from) + Lang::tr (" をこれにまとめます。", "")
+                     : Lang::tr ("タグ ", "") + q (from) + Lang::tr (" を ", "") + q (to) + Lang::tr (" に変えます。", ""))
+                  + Lang::tr ("書き換える音色ファイル: ", "") + juce::String (n)
+            : (merge ? q (to) + " already exists. Merge " + q (from) + " into " + q (to) + ". "
+                     : "Rename the tag " + q (from) + " to " + q (to) + ". ")
+                  + juce::String (n) + " voice file(s) will be rewritten";
+        prompt.open (message, { merge ? Lang::tr ("まとめる", "Merge") : renameText(), {}, cancelText() },
                      [this, from, to] (int i, const juce::String&) { if (i == 0) renameTag (from, to); });
     }
 
@@ -627,8 +650,9 @@ public:
         if (tag.isEmpty())
             return;
         const int n = countFilesWithTag (tag);
-        prompt.open ("Remove the tag \"" + tag + "\" from the list and from " + juce::String (n) + " voice file(s)",
-                     { "Delete", {}, "Cancel" },
+        prompt.open (Lang::isJapanese() ? Lang::tr ("タグ \"", "") + tag + Lang::tr ("\" を一覧と音色ファイルから外します。書き換える音色ファイル: ", "") + juce::String (n)
+                                        : "Remove the tag \"" + tag + "\" from the list and from " + juce::String (n) + " voice file(s)",
+                     { deleteText(), {}, cancelText() },
                      [this, tag] (int i, const juce::String&) { if (i == 0) deleteTag (tag); });
     }
 
@@ -686,19 +710,19 @@ public:
         if (left.bank == right.bank)
         {
             g.setColour (accent);
-            g.setFont (juce::FontOptions (12.0f));
-            g.drawFittedText ("Same bank.\nChoose a different\ndestination bank", sameBankNote, juce::Justification::centred, 3, 1.0f);
+            g.setFont (uiFont (12.0f));
+            g.drawFittedText (Lang::tr ("同じバンクです。\n別のバンクを\n選んでください", "Same bank.\nChoose a different\ndestination bank"), sameBankNote, juce::Justification::centred, 3, 1.0f);
         }
 
         g.setColour (textDim);
-        g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+        g.setFont (uiFont (12.0f, juce::Font::bold));
         g.drawText ("SELECTED", selectedTitle, juce::Justification::centredLeft);
         g.drawText ("TAGS", tagsTitle, juce::Justification::centredLeft);
-        g.setFont (juce::FontOptions (11.0f));
+        g.setFont (uiFont (11.0f));
         const int n = active->selectedFiles().size();
-        g.drawText (juce::String (n) + (active == &left ? " in left column" : " in right column"), selectedTitle, juce::Justification::centredRight);
-        g.drawText (juce::String (candidates.size()) + " in list", tagsTitle, juce::Justification::centredRight);
-        g.setFont (juce::FontOptions (12.0f));
+        g.drawText (juce::String (n) + (active == &left ? Lang::tr (" 音色（左の列）", " in left column") : Lang::tr (" 音色（右の列）", " in right column")), selectedTitle, juce::Justification::centredRight);
+        g.drawText (juce::String (candidates.size()) + Lang::tr (" 個", " in list"), tagsTitle, juce::Justification::centredRight);
+        g.setFont (uiFont (12.0f));
         for (const auto& [r, s] : labels)
             g.drawText (s, r, juce::Justification::centredLeft);
     }
@@ -785,11 +809,11 @@ private:
             if (selected)
                 g.fillAll (panelEdge);
             const auto& t = owner.tagRows[(size_t) row];
-            g.setFont (juce::FontOptions (13.0f));
+            g.setFont (uiFont (13.0f));
             g.setColour (t.candidate ? text : textDim);
-            g.drawText (t.name + (t.candidate ? juce::String() : " (not in list)"), 6, 0, w - 50, h, juce::Justification::centredLeft, true);
+            g.drawText (t.name + (t.candidate ? juce::String() : Lang::tr ("（一覧にない）", " (not in list)")), 6, 0, w - 50, h, juce::Justification::centredLeft, true);
             g.setColour (textDim);
-            g.setFont (juce::FontOptions (11.0f));
+            g.setFont (uiFont (11.0f));
             g.drawText (juce::String (t.count), w - 44, 0, 38, h, juce::Justification::centredRight);
         }
         void selectedRowsChanged (int row) override
@@ -859,6 +883,11 @@ private:
         repaint (selectedTitle);
     }
 
+    // 確認のボタン
+    static juce::String cancelText() { return Lang::tr ("キャンセル", "Cancel"); }
+    static juce::String renameText() { return Lang::tr ("名前を変える", "Rename"); }
+    static juce::String deleteText() { return Lang::tr ("削除", "Delete"); }
+
     bool showMessage (const juce::String& text)
     {
         prompt.open (text, { "OK", {}, {} }, nullptr);
@@ -923,7 +952,7 @@ private:
         }
         rescan();
         if (failed > 0)
-            showMessage ("Could not rewrite " + juce::String (failed) + " voice file(s)");
+            showMessage (juce::String (failed) + Lang::tr (" 個の音色ファイルを書き換えられませんでした", " voice file(s) could not be rewritten"));
     }
 
     int findTagRow (const juce::String& tag) const
@@ -957,13 +986,13 @@ private:
                     notifyCurrent (e.file, &info);
             }
         if (failed > 0)
-            showMessage ("Could not rewrite " + juce::String (failed) + " voice file(s)");
+            showMessage (juce::String (failed) + Lang::tr (" 個の音色ファイルを書き換えられませんでした", " voice file(s) could not be rewritten"));
     }
 
     void saveCandidates()
     {
         if (! VoiceFile::saveTagCandidates (candidates))
-            showMessage ("Could not save the tag list: " + VoiceFile::tagFile().getFullPathName());
+            showMessage (Lang::tr ("タグの一覧を保存できませんでした: ", "Could not save the tag list: ") + VoiceFile::tagFile().getFullPathName());
     }
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LibraryOrganizer)
