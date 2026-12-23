@@ -225,17 +225,14 @@ juce::Rectangle<int> targetArea (DF8Editor& ed, const Action& a, double t)
             for (int i = 0; i < FxFlow::kBlocks; ++i)
                 if (a.id == paramDefs()[(size_t) FxFlow::block (i).onParam].id)
                     return ed.getLocalArea (&ed.getFxFlow(), ed.getFxFlow().boxArea (i));
-        // 部品は説明（ツールチップ）で見分ける。いつもの段はパラメーターの正式名、Arp のページは説明の文
+        // 部品は説明（ツールチップ）の 1 行目（パラメーターの正式名）で見分ける
         juce::String tip;
         for (const auto& d : paramDefs())
             if (a.id == d.id) tip = d.name;
-        for (auto [id, start] : { std::pair { "arpOn", "Turn the arpeggiator" }, { "arpMode", "Order of the notes" }, { "arpOct", "Number of octaves" },
-                                  { "arpRate", "Length of one step" }, { "arpLen", "Number of steps" }, { "arpSwing", "Delay every second" } })
-            if (a.id == id) tip = start;
         c = findShown (ed, [&tip] (juce::Component& x)
         {
             auto* tc = dynamic_cast<juce::TooltipClient*> (&x);
-            return tc != nullptr && (tip.contains (" ") && tip.length() > 16 ? tc->getTooltip().startsWith (tip) : tc->getTooltip() == tip);
+            return tc != nullptr && tip.isNotEmpty() && tc->getTooltip().upToFirstOccurrenceOf ("\n", false, false) == tip;
         });
     }
     if (c == nullptr) return {};

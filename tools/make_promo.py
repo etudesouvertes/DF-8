@@ -17,7 +17,7 @@ TOUR = [
     ("SC Pro-One Bass", "Sequential Circuits style", "SC Pro-One Bass  -  resonant, driven mono bass", "bass", 0.0),
     ("EM Space Warble", "EMS style", "EM Space Warble  -  ring modulation and sample & hold", "fx", 9.0),
     ("KG Sax", "Korg style", "KG Sax  -  MS-20 style high-pass and low-pass in series", "lead3", -1.5),
-    ("EL Laser Harp", "Elka style", "EL Laser Harp  -  Synthex lead with echo and hall", "arp", 4.5),
+    ("EL Laser Harp", "Elka style", "EL Laser Harp  -  Synthex lead with echo and hall", "arp", 2.0),
     ("AR String Ensemble", "ARP style", "AR String Ensemble  -  Solina-style strings, 3-phase ensemble", "pad2", 1.5),
     ("CR Roadrunner EP", "Crumar style", "CR Roadrunner EP  -  electric piano with tremolo", "comp", 1.0),
     ("OS Screaming Lead", "OSCar style", "OS Screaming Lead  -  dual filter and overdrive", "lead", 0.0),
@@ -30,7 +30,7 @@ BAR2 = 8 * BEAT  # 音を作る場面の 1 段（2 小節、約 4.3 秒）
 CARD = 2.6  # 場面の題の長さ（秒）
 # アルペジエーターを入れた音色（音色, 大きい行, 小さい行, 押さえる和音, 音量 dB, 長さ）。テンポは音色のもの
 NEW_TOUR = [
-    ("DF Arp Gated Pad", "DF Arp Gated Pad", "Chord mode  -  rests and ties chop a held chord", [48, 55, 60, 63], 7.0, 5.2),
+    ("DF Arp Gated Pad", "DF Arp Gated Pad", "Chord mode  -  rests and ties chop a held chord", [48, 55, 60, 63], 3.5, 5.2),
     ("DF Arp Crystal", "DF Arp Crystal", "Sixteenth triplets rising over three octaves", [60, 63, 67, 74], 0.0, 5.2),
     ("DF Arp Seq Bass", "DF Arp Seq Bass", "Accents and octave jumps from the step lanes", [36, 39, 43, 46], 4.0, 5.2),
 ]
@@ -256,9 +256,9 @@ def script():
         for n in c:
             ev.append((t + t0, "on %.3f %d 0.6" % (t + t0, n)))
             ev.append((t + t1, "off %.3f %d" % (t + t1, n)))
-    ev.append((t, "list %.3f %.3f What's inside|246 factory voices, 14 vintage styles and DF-8 originals|Ladder and SEM filters, high-pass, poly mod, ring modulator"
-                  "|LFO delay and tremolo, unison, glide, analog drift|32-step arpeggiator: velocity, gate, octave and rest per step|Drive, EQ, phaser, chorus, delay, spring / plate / hall reverb"
-                  "|Voice library: banks, categories, tags, search|Output scope with a 3D waterfall view|VST3 and Standalone for Windows" % (t + 0.2, t + 6.9)))
+    ev.append((t, "list %.3f %.3f What's inside|261 factory voices, 14 vintage styles and DF-8 originals|Ladder and SEM filters, high-pass, poly mod, ring modulator"
+                  "|Two LFOs with tempo sync, aftertouch, poly stack, analog drift|32-step arpeggiator: velocity, gate, octave and rest per step|Drive, EQ, phaser, chorus, delay, spring / plate / hall reverb"
+                  "|Voice library: banks, categories, tags, search|Output scope with a 3D waterfall view|Free and open source  -  VST3 and Standalone for Windows" % (t + 0.2, t + 6.9)))
     # 終わりの表題（AD-6・BZ-16 と同じ）: Pad の余韻を下げ、青い点が出る 0.2 秒にサウンドロゴ
     ev.append((t + 6.0, "gain %.3f -40" % (t + 6.0)))
     ev.append((t + 6.4, "ending %.3f %.3f %s" % (t + 6.4, t + 10.9, LOGO_TITLE)))
