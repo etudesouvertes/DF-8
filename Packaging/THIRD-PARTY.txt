@@ -1,4 +1,4 @@
-﻿DF-8 0.1.0 - third-party components / 使っている部品
+﻿DF-8 1.0.0 - third-party components / 使っている部品
 
 DF-8 includes the following software. Their licence texts follow.
 DF-8 は、次のソフトウェアを含んでいます。各ライセンスの全文は、この後に続きます。

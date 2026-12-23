@@ -1,6 +1,6 @@
 # Études ouvertes DF-8 Manual
 
-Version @VERSION@ (preview)
+Version @VERSION@
 
 ## 1. Introduction
 
@@ -28,7 +28,17 @@ DF-8 is an eight-voice synthesizer that models the way classic analog polysynths
 - A DAW that hosts VST3 plug-ins. Without a DAW, you can play the Standalone version (DF-8.exe) on its own.
 - A MIDI keyboard (optional: you can also use the on-screen keyboard or your computer keyboard)
 
-### VST3 plug-in
+### Using the installer
+
+1. Close your DAW.
+2. Open `DF-8-@VERSION@-win64-setup.exe` and follow the steps. You can install only the VST3 plug-in or only the Standalone version.
+3. Start your DAW and let it rescan plug-ins. DF-8 appears as an instrument.
+
+The Standalone version and this manual are in the Start menu under "Etudes ouvertes". Install a new version over the old one.
+
+DF-8 is not code-signed, so Windows may say "Windows protected your PC" when you open it. If you trust where the file came from, click "More info" → "Run anyway".
+
+### From the zip: VST3 plug-in
 
 1. Close your DAW.
 2. Put `DF-8.vst3` in the folder below. Create the `Etudes ouvertes` folder if it is not there, and allow administrator access if asked.
@@ -39,15 +49,21 @@ DF-8 is an eight-voice synthesizer that models the way classic analog polysynths
 
 `DF-8.vst3` is a folder. Keep it as it is, and do not take out the file inside.
 
-### Standalone version
+### From the zip: Standalone version
 
-Put `DF-8.exe` anywhere you like and run it. Choose the audio output and MIDI input under **Options** → "Audio/MIDI Settings..." at the top left of the window.
+Put `DF-8.exe` anywhere you like and run it. Windows may show the same warning here.
 
-DF-8 is not code-signed, so Windows may say "Windows protected your PC" when you start it. If you trust where the file came from, click "More info" → "Run anyway".
+### Audio settings of the Standalone version
+
+Choose the audio output and MIDI input under **Options** → "Audio/MIDI Settings..." at the top left of the window.
 
 ### Removing
 
-Delete `DF-8.vst3` and `DF-8.exe`. To remove the settings and voices as well, delete the folders listed in chapter 14. **Deleting the voice folder also deletes the voices you saved yourself.**
+If you used the installer, uninstall DF-8 in Windows Settings → Apps → Installed apps. Your voices and settings are kept.
+
+If you used the zip, delete `DF-8.vst3` and `DF-8.exe`.
+
+To remove the settings and voices as well, delete the folders listed in chapter 14. **Deleting the voice folder also deletes the voices you saved yourself.**
 
 ## 3. Making sound
 

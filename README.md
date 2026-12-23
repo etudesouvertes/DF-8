@@ -82,6 +82,13 @@ cmake --build build --config Release --target DF8_VST3 DF8_Standalone DF8EngineT
 
 図と、付録のつまみの一覧（`params.tsv`）は、本物の画面と音源から作ります。画面やつまみを変えたら、`DF8ManualShots` をビルドして `DF8ManualShots <空の音色フォルダー> docs/manual` で作り直します。Save As の図には音色フォルダーの場所が写るので、個人名の入らない場所を渡します。
 
+## 配布物
+`powershell -ExecutionPolicy Bypass -File scripts\package.ps1` で、インストーラー（`dist/DF-8-<版>-win64-setup.exe`）と zip（`dist/DF-8-<版>-win64.zip`）を作ります。版は `CMakeLists.txt` の `project(DF8 VERSION ...)` から取ります。pandoc と、Inno Setup 6（`winget install JRSoftware.InnoSetup`）が必要です。
+
+- インストーラーの中身は [Packaging/DF-8.iss](Packaging/DF-8.iss)、利用者向けの説明は [Packaging/README.txt](Packaging/README.txt) です
+- Visual C++ のランタイムは中に組み込みます（別に入れなくても動きます）
+- 公開の前に、[docs/release-checklist.md](docs/release-checklist.md) を確かめます
+
 ## ライセンス
 DF-8 は [GNU Affero General Public License v3](LICENSE)（AGPLv3）で公開するフリーソフトウェアです。無料で使え、改変・再配布もできます。改変したものを配るときは、同じ AGPLv3 でソースも公開してください。DF-8 で作った音や音色は、ご自由にお使いください。
 Études ouvertes のロゴ（[Resources/Icons](Resources/Icons/README.md)）は AGPLv3 の対象外です（© 2026 Études ouvertes. All rights reserved）。改変版を配るときは、ロゴを外すか差し替えてください。
