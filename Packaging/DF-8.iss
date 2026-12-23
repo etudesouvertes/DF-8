@@ -73,12 +73,16 @@ Name: "vst3"; Description: "{cm:CompVst3}"; Types: full
 Name: "standalone"; Description: "{cm:CompStandalone}"; Types: full
 
 [InstallDelete]
-; 前の版の VST3 のうち、新しい版にないファイルが残らないように
+; 前の版のファイルを先に消す。新しい版にないファイルを残さないためと、ウイルス対策ソフトが読んでいる間は、
+; 上書きはできなくても、消して作り直すことはできるため
 Type: filesandordirs; Name: "{commoncf64}\VST3\Etudes ouvertes\DF-8.vst3"; Components: vst3
+Type: files; Name: "{app}\DF-8.exe"; Components: standalone
+Type: files; Name: "{app}\unins000.exe"
 
 [Files]
-Source: "{#Stage}\VST3\Etudes ouvertes\DF-8.vst3\*"; DestDir: "{commoncf64}\VST3\Etudes ouvertes\DF-8.vst3"; Components: vst3; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "{#Stage}\Standalone\DF-8.exe"; DestDir: "{app}"; Components: standalone; Flags: ignoreversion
+; restartreplace・uninsrestartdelete: ほかのソフトが放さないファイルは、再起動のときに置き換える・消す
+Source: "{#Stage}\VST3\Etudes ouvertes\DF-8.vst3\*"; DestDir: "{commoncf64}\VST3\Etudes ouvertes\DF-8.vst3"; Components: vst3; Flags: ignoreversion recursesubdirs createallsubdirs restartreplace uninsrestartdelete
+Source: "{#Stage}\Standalone\DF-8.exe"; DestDir: "{app}"; Components: standalone; Flags: ignoreversion restartreplace uninsrestartdelete
 Source: "{#Stage}\*.html"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Stage}\*.txt"; DestDir: "{app}"; Flags: ignoreversion
 
@@ -92,18 +96,26 @@ Name: "{autoprograms}\Etudes ouvertes\{cm:Manual}"; Filename: "{app}\DF-8 Manual
 Filename: "{app}\DF-8.exe"; Description: "{cm:LaunchProgram,DF-8}"; Components: standalone; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [Code]
+function CreateFile(Name: String; Access, Share: Cardinal; Security: Integer; Creation, Flags: Cardinal; Template: Integer): Integer;
+  external 'CreateFileW@kernel32.dll stdcall';
+function CloseHandle(Handle: Integer): Boolean;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+{ 動いている exe や、DAW が読み込んでいる VST3 は、書き込み用に開くと「共有違反」（32）になる。
+  ウイルス対策ソフトなどが読むために開いているだけなら、使用中とはみなさない（共有を全部許して開く） }
 function IsFree(const Path: String): Boolean;
 var
-  Stream: TFileStream;
+  Handle: Integer;
 begin
   Result := True;
-  if FileExists(Path) then
-  try
-    Stream := TFileStream.Create(Path, fmOpenReadWrite or fmShareExclusive);
-    Stream.Free;
-  except
-    Result := False;
-  end;
+  if not FileExists(Path) then
+    Exit;
+  { GENERIC_WRITE、FILE_SHARE_READ + WRITE + DELETE、OPEN_EXISTING }
+  Handle := CreateFile(Path, $40000000, 7, 0, 3, 0, 0);
+  if Handle = -1 then  { INVALID_HANDLE_VALUE }
+    Result := DLLGetLastError <> 32
+  else
+    CloseHandle(Handle);
 end;
 
 { DAW か Standalone が DF-8 を使っている間は待つ。やめるなら False }
