@@ -34,6 +34,12 @@ NEW_TOUR = [
     ("DF Arp Crystal", "DF Arp Crystal", "Sixteenth triplets rising over three octaves", [60, 63, 67, 74], 0.0, 5.2),
     ("DF Arp Seq Bass", "DF Arp Seq Bass", "Accents and octave jumps from the step lanes", [36, 39, 43, 46], 4.0, 5.2),
 ]
+# Sine を使った音色（音を作る場面「鐘」のあとに）。弾き方は phrase のもの
+SINE_TOUR = [
+    ("DF Sine FM EP", "DF Sine FM EP", "Osc B bends Osc A, like a two-operator FM piano", "comp", 0.0),
+    ("DF Deep Gong", "DF Deep Gong", "A fixed 87 Hz sine: every key is a different gong", "gong", 9.0),
+    ("DF Glass Pad", "DF Glass Pad", "Ring-modulated sines over a soft triangle", "pad", 0.0),
+]
 # サウンドロゴ（tools/promo の音色。8 声を 1 つの A4 に重ねる）と、オープニング・終わりの表題
 LOGO_VOICE = "Sound Logo"
 LOGO_GAIN = 3.0  # 本編より少し大きく（AD-6 と同じ）。新しく作った DF-8 で鳴らすので、冒頭と終わりは同じ音になる
@@ -81,6 +87,9 @@ def phrase(kind, t0, ev):
     elif kind == "fx":
         put(0, 60, 1.6, 0.8)
         put(1.9, 67, 1.6, 0.8)
+    elif kind == "gong":
+        put(0, 36, 3.6 * b, 0.9)
+        put(4 * b, 43, 2.6 * b, 0.8)
     elif kind in ("arp", "arp2"):
         seq = [60, 63, 67, 72, 75, 72, 67, 63, 56, 60, 63, 68, 72, 68] if kind == "arp" else [72, 79, 75, 84, 77, 72, 79, 87]
         step = 0.5 if kind == "arp" else 0.75
@@ -136,7 +145,7 @@ def bass_scene(t, ev):
 
     def play(t0, i):
         for k, n in enumerate(riff):
-            legato = i >= 7 and k % 4 == 1  # グライドの段は、次の音へつなぐ
+            legato = i >= 8 and k % 4 == 1  # グライドの段は、次の音へつなぐ
             note(ev, t0 + k * 0.5 * BEAT, n, (0.56 if legato else 0.42) * BEAT, 0.95 if k % 4 == 0 else 0.75)
 
     return build([
@@ -146,8 +155,9 @@ def bass_scene(t, ev):
         ("4. Close the ladder filter", "24 dB per octave: the fizz goes, the weight stays", [(0.8, 3.0, "fc", "190 Hz")], 11.0),
         ("5. Let the envelope snap it open", "Every note gets a punchy attack", [(0.6, 1.6, "fenv", "+55"), (2.3, 3.1, "fs", "10%"), (3.4, 4.1, "fd", "220 ms")], 13.0),
         ("6. Resonance and filter drive", "Push the ladder: it growls and squelches", [(0.7, 1.8, "fr", "50%"), (2.5, 3.6, "fdr", "75%")], [(0, 13.0), (0.7, 11.0), (2.8, 8.0)]),
-        ("7. Warm it up", "Output drive adds saturation", [(0.8, 2.2, "drv", "45%")], [(0, 8.0), (1.1, 4.0), (1.7, 1.5)]),
-        ("8. Mono, glide and drift", "Legato notes slide; Vintage lets the pitch and cutoff wander", [(0.7, None, "vm", "Mono"), (1.4, 2.2, "gl", "70 ms"), (2.9, 3.8, "vin", "50%")], 1.5),
+        ("7. Check it with Bypass", "Take the filter out for a moment, then bring it back", [("click", 0.55, "Bypass"), ("click", 2.65, "Bypass")], [(0, 8.0), (0.55, 4.5), (2.65, 8.0)]),
+        ("8. Warm it up", "Output drive adds saturation", [(0.8, 2.2, "drv", "45%")], [(0, 8.0), (1.1, 4.0), (1.7, 1.5)]),
+        ("9. Mono, glide and drift", "Legato notes slide; Vintage lets the pitch and cutoff wander", [(0.7, None, "vm", "Mono"), (1.4, 2.2, "gl", "70 ms"), (2.9, 3.8, "vin", "50%")], 1.5),
         ("Now play the filter", "One knob, a whole performance", [(0.3, 2.1, "fc", "900 Hz"), (2.3, 4.0, "fc", "160 Hz")], 1.0),
     ], t, ev, play)
 
@@ -175,6 +185,29 @@ def pad_scene(t, ev):
         ("9. Put it in a hall", "Echo and a long reverb for depth", [(0.5, 1.2, "dmx", "18%"), (1.8, None, "rvt", "Hall"), (2.4, 3.0, "rvd", "4.50 s"), (3.4, 4.1, "rvm", "35%")], 8.0),
         ("From a buzz to a living pad", "Nothing here stands still", [("click", 0.8, "FX")], 8.0),
         ("From a buzz to a living pad", "Nothing here stands still", [], 8.0),
+    ], t, ev, play)
+
+
+def bell_scene(t, ev):
+    t = card(ev, t, "Build a bell", "Two sine waves and a ring modulator")
+    ev.append((t - 0.9, "page %.3f off" % (t - 0.9)))
+    raw_start(ev, t - 0.9, ar="300 ms", o2f="0 ct", o3o="8'", o3f="0 ct")
+
+    def play(t0, i):
+        for st, ln, n in [(0, 2, 60), (2, 2, 67), (4, 1, 63), (5, 1, 70), (6, 2, 72)]:
+            note(ev, t0 + st * BEAT, n, ln * BEAT * 0.9, 0.8)
+
+    return build([
+        ("1. Take the overtones away", "New in 1.1: a sine wave for Osc A and B, one pure tone", [(2.1, None, "o1w", "Sine")], [(0, 8.0), (2.1, 11.5)]),
+        ("2. Add a second sine", "Osc B sits an octave and ten semitones above",
+         [(0.6, None, "o2w", "Sine"), (1.4, None, "o2o", "4'"), (2.1, 2.8, "o2s", "+10 st"), (3.3, 4.0, "o2l", "60%")], [(0, 11.5), (3.3, 9.5)]),
+        ("3. Multiply the two", "Ring Mod keeps only their sum and difference: it turns to metal",
+         [(0.6, 1.4, "ring", "95%"), (2.0, 2.7, "o1l", "0%"), (3.2, 3.9, "o2l", "0%")], 9.5),
+        ("4. Strike it and let it ring", "No sustain, a long decay and a long release",
+         [(0.6, 1.2, "as", "0%"), (1.8, 2.5, "ad", "3.20 s"), (3.1, 3.8, "ar", "2.60 s")], [(0, 9.5), (0.8, 13.0)]),
+        ("5. Put a sine underneath", "Osc C plays the key itself, so the bell has a clear pitch", [(0.7, None, "o3w", "Sine"), (1.6, 2.6, "o3l", "60%")], 13.0),
+        ("6. Hang it in a hall", "A long reverb carries the tail", [(0.6, None, "rvt", "Hall"), (1.4, 2.1, "rvd", "4.00 s"), (2.7, 3.5, "rvm", "30%")], 13.0),
+        ("Three sine waves, one clear bell", "The factory voice DF Pure Bell is made this way", [], 13.0),
     ], t, ev, play)
 
 
@@ -235,9 +268,16 @@ def script():
         ev.append((t + st, "on %.3f %d 0.8" % (t + st, n)))
         ev.append((t + en, "off %.3f %d" % (t + en, n)))
     t += SCOPE_SEG
-    # 音を作る場面（ベース・パッド）、アルペジエーター、アルペジエーターの音色
+    # 音を作る場面（ベース・パッド・鐘）、Sine の音色、アルペジエーター、アルペジエーターの音色
     t = bass_scene(t, ev)
     t = pad_scene(t, ev)
+    t = bell_scene(t, ev)
+    for voice, big, small, kind, db in SINE_TOUR:
+        ev.append((t, "voice %.3f %s" % (t, voice)))
+        ev.append((t, "gain %.3f %.1f" % (t, db)))
+        ev.append((t, "cap %.3f %s|%s" % (t, big, small)))
+        phrase(kind, t + 0.12, ev)
+        t += SEG
     t = arp_scene(t, ev)
     for voice, big, small, held, db, seg in NEW_TOUR:
         ev.append((t, "voice %.3f %s" % (t, voice)))
@@ -255,7 +295,7 @@ def script():
         for n in c:
             ev.append((t + t0, "on %.3f %d 0.6" % (t + t0, n)))
             ev.append((t + t1, "off %.3f %d" % (t + t1, n)))
-    ev.append((t, "list %.3f %.3f What's inside|266 factory voices, 14 vintage styles and DF-8 originals|Ladder and SEM filters, high-pass, poly mod, ring modulator"
+    ev.append((t, "list %.3f %.3f What's inside|266 factory voices, 14 vintage styles and DF-8 originals|Saw, pulse, triangle and sine, with hard sync and ring modulator|Ladder and SEM filters, high-pass, poly mod"
                   "|Two LFOs with tempo sync, aftertouch, poly stack, analog drift|32-step arpeggiator: velocity, gate, octave and rest per step|Drive, EQ, phaser, chorus, delay, spring / plate / hall reverb"
                   "|Voice library: banks, categories, tags, search|Output scope with a 3D waterfall view|Free and open source  -  VST3 and Standalone for Windows" % (t + 0.2, t + 6.9)))
     # 終わりの表題（AD-6・BZ-16 と同じ）: Pad の余韻を下げ、青い点が出る 0.2 秒にサウンドロゴ

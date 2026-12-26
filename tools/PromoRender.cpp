@@ -23,7 +23,7 @@
 //   set <時刻> <ID> <値>             値を替える（矢印は出さない。値はつまみに出る文字: 50%、1.4 kHz、Saw など）
 //   turn <時刻> <終わりの時刻> <ID> <値>   矢印がつまみを回して、値をなめらかに動かす
 //   pick <時刻> <ID> <値>            矢印がメニュー・ボタン・FX の箱をクリックして、値を選ぶ
-//   click <時刻> <ボタンの字>        矢印が上の帯の Arp・FX・Init を押す
+//   click <時刻> <ボタンの字>        矢印が上の帯の Arp・FX・Init か、FILTER の Bypass を押す
 //   step <時刻> <終わりの時刻> vel|gate|oct|play <値>,<値>,…   矢印が Arp の並びを 1 拍目からなぞる（play は 1 か 0）
 //     矢印は次の操作の 0.7 秒前から動き始める。動かした値は、その部品のそばに大きく出す
 //   end <時刻>                       書き出す長さ
@@ -530,6 +530,7 @@ int main (int argc, char** argv)
                     if (a.text == "Arp") ed.setArpShown (! ed.isArpShown());
                     else if (a.text == "FX") ed.setFxShown (! ed.isFxShown());
                     else if (a.text == "Init") { proc.initVoice(); ed.updateVoiceLabel(); }
+                    else if (a.text == "Bypass") proc.filterBypass = ! proc.filterBypass.load();
                 }
                 else if (a.kind == Action::Step)
                 {

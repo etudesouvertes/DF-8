@@ -75,7 +75,7 @@ cmake --build build --config Release --target DF8_VST3 DF8_Standalone DF8EngineT
 `build/Release/DF8LibraryTest.exe` は、音色のライブラリーを確かめます（ファイル形式、保存と読み込み、DAW でつまみの値を文字で打ち込んだときの読み方、「*」、元に戻す、DAW の状態、DAW からの指示（バイパス、CC 120・121・123、余韻の長さ）と Panic、一覧・絞り込み・整理、同梱の音色の書き出し、画面の確認と保存の流れ、Scope・Arp・FX のページ）。作業フォルダー（`DF8LibraryTest.exe out` のように渡す。省略すると一時フォルダー）だけを使い、本物の `Documents` と `settings.json` には書き込みません。画面の図（PNG）も作業フォルダーに書き出します。全部通れば終了コード 0 です。
 
 ## 紹介動画
-`python tools/make_promo.py <出力フォルダー>` で、紹介動画（`DF-8_intro.mp4`、約 3 分 40 秒）を作ります。中身は、系統ごとの音色めぐり、Scope ページ、音を作る場面（裸のノコギリ波からベース、パルス波からパッド。矢印がつまみを回します）、Arp ページで並びを描く場面、アルペジエーターの音色、機能の一覧です。始めと終わりは AD-6・BZ-16 と同じ Études ouvertes のマークと製品名で、マークの青い点に合わせてサウンドロゴ（8 声を重ねた A4。音色は `tools/promo/Sound Logo.df8`）が鳴ります。台本どおりに本物の音源と画面で鳴らし（`DF8PromoRender`、BZ-16 の台本と同じ考え方）、ffmpeg で MP4 にまとめます。コマは分けて同時に描きます（`--jobs`）。`--audio` を付けると音だけを書き出します（音量の確認用）。先に `DF8PromoRender` をビルドし、ffmpeg は `--ffmpeg`・環境変数 `FFMPEG`・imageio-ffmpeg・PATH の順に探します
+`python tools/make_promo.py <出力フォルダー>` で、紹介動画（`DF-8_intro.mp4`、約 4 分 30 秒）を作ります。中身は、系統ごとの音色めぐり、Scope ページ、音を作る場面（裸のノコギリ波からベース、パルス波からパッド、サイン波とリングモジュレーターから鐘。矢印がつまみを回します）、Sine を使った音色、Arp ページで並びを描く場面、アルペジエーターの音色、機能の一覧です。始めと終わりは AD-6・BZ-16 と同じ Études ouvertes のマークと製品名で、マークの青い点に合わせてサウンドロゴ（8 声を重ねた A4。音色は `tools/promo/Sound Logo.df8`）が鳴ります。台本どおりに本物の音源と画面で鳴らし（`DF8PromoRender`、BZ-16 の台本と同じ考え方）、ffmpeg で MP4 にまとめます。コマは分けて同時に描きます（`--jobs`）。`--audio` を付けると音だけを書き出します（音量の確認用）。先に `DF8PromoRender` をビルドし、ffmpeg は `--ffmpeg`・環境変数 `FFMPEG`・imageio-ffmpeg・PATH の順に探します
 
 ## ユーザーマニュアル
 本文は [docs/manual/manual.ja.md](manual/manual.ja.md)（日本語）と [docs/manual/manual.en.md](manual/manual.en.md)（英語）です。`python tools/build_manual.py` で、図も入った 1 つの HTML を言語ごとに `build/manual` へ作ります。pandoc が必要で、環境変数 `PANDOC`・PATH の順に探します。
