@@ -3,6 +3,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "UIColours.h"
 #include "UIFont.h"
+#include "UIParts.h"
 #include "Lang.h"
 
 // 編集中の音色を手放す前の確認（エディター全体に重ねて表示）。保存してから進む / 破棄して進む / キャンセル
@@ -15,8 +16,7 @@ public:
     {
         for (auto* b : { &saveButton, &discardButton, &cancelButton })
         {
-            b->setColour (juce::TextButton::buttonColourId, UIColours::background);
-            b->setWantsKeyboardFocus (false);
+            UIParts::styleButton (*b);
             addAndMakeVisible (*b);
         }
         saveButton.onClick = [this] { finish (onSave); };
@@ -44,16 +44,10 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        using namespace UIColours;
-        g.fillAll (juce::Colours::black.withAlpha (0.35f));
-        const auto box = boxBounds().toFloat();
-        g.setColour (panel);
-        g.fillRoundedRectangle (box, 8.0f);
-        g.setColour (panelEdge);
-        g.drawRoundedRectangle (box.reduced (0.5f), 8.0f, 1.0f);
+        UIParts::drawDialog (g, boxBounds());
         g.setColour (UIColours::text);
         g.setFont (sentenceFont (14.0f));
-        g.drawText (text, box.reduced (16.0f, 0.0f).removeFromTop (52.0f), juce::Justification::centredLeft);
+        g.drawText (text, boxBounds().toFloat().reduced (16.0f, 0.0f).removeFromTop (52.0f), juce::Justification::centredLeft);
     }
 
     void resized() override

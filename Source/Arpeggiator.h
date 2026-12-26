@@ -9,13 +9,15 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include "Params.h"
+#include "XorShift.h"
 
 namespace df8
 {
 class Arpeggiator
 {
 public:
-    static constexpr int kSteps = 32;
+    static constexpr int kSteps = pid::kArpSteps;
     enum Mode { Up, Down, UpDown, Played, Random, Chord };
 
     struct Step
@@ -122,14 +124,14 @@ public:
             const double target = hostPpq / settings.stepBeats;
             // 再生を始めた・位置が飛んだ（ループ）・刻みが変わった → 拍の数え方を合わせ直す。わずかなずれは吸収する
             if (! synced || std::abs (target - grid) > 0.25 || oldBeats != settings.stepBeats)
-                moveGrid (target, true);
+                moveGrid (target);
             else
                 grid = target;
         }
         else if (synced || oldBeats != settings.stepBeats)
         {
             // 再生を止めた・刻みが変わった: 今の位置から自分で数え続ける。次の拍はそこからの続き
-            moveGrid (grid, true);
+            moveGrid (grid);
         }
         synced = sync;
     }
@@ -209,8 +211,6 @@ public:
     }
 
     int getCurrentStep() const { return currentStep; }  // 今の拍（0〜31）。止まっていれば -1
-    bool isRunning() const { return running; }
-    int getNumHeld() const { return numHeld; }
 
 private:
     struct Held { int note; float vel; };
@@ -265,11 +265,11 @@ private:
     }
 
     // 拍の数え方を target に移す。鳴っている音の止める時刻も一緒にずらす
-    void moveGrid (double target, bool resync)
+    void moveGrid (double target)
     {
         shiftSounding (target - grid);
         grid = target;
-        if (resync && running)
+        if (running)
             nextIndex = (int64_t) std::ceil (grid - 1.0e-6);
     }
 
@@ -297,14 +297,6 @@ private:
         while (n > 127) n -= 12;
         while (n < 0) n += 12;
         return n;
-    }
-
-    uint32_t nextRandom()
-    {
-        rng ^= rng << 13;
-        rng ^= rng >> 17;
-        rng ^= rng << 5;
-        return rng;
     }
 
     // seqCounter 番目に鳴らす音を notes に入れて、数を返す
@@ -337,9 +329,9 @@ private:
             }
             case Random:
             {
-                int i = (int) (nextRandom() % (uint32_t) m);
+                int i = (int) (xorshift32 (rng) % (uint32_t) m);
                 if (m > 1 && i == lastRandom)
-                    i = (i + 1 + (int) (nextRandom() % (uint32_t) (m - 1))) % m;  // 同じ音を続けない
+                    i = (i + 1 + (int) (xorshift32 (rng) % (uint32_t) (m - 1))) % m;  // 同じ音を続けない
                 lastRandom = i;
                 notes[0] = upAt (sorted, i);
                 return 1;

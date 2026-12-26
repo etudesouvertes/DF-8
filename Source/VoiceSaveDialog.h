@@ -3,6 +3,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "UIColours.h"
 #include "UIFont.h"
+#include "UIParts.h"
 #include "VoiceLibrary.h"
 #include "FactoryVoices.h"
 #include "Lang.h"
@@ -17,7 +18,7 @@ public:
 
     VoiceSaveDialog()
     {
-        styleEditor (nameEditor);
+        UIParts::styleEditor (nameEditor, 14.0f);
         nameEditor.onTextChange = [this] { confirmOverwrite = false; updateSaveButton(); };
         nameEditor.onReturnKey = [this] { save(); };
         nameEditor.onEscapeKey = [this] { cancel(); };
@@ -30,7 +31,7 @@ public:
         categoryBox.addItemList (VoiceFile::categories(), 2);
         addAndMakeVisible (categoryBox);
 
-        styleEditor (commentEditor);
+        UIParts::styleEditor (commentEditor, 14.0f);
         commentEditor.setMultiLine (true, true);
         commentEditor.setReturnKeyStartsNewLine (true);
         commentEditor.onEscapeKey = [this] { cancel(); };
@@ -64,12 +65,7 @@ public:
         currentFile = file;
         // バンク（音色のフォルダー直下のフォルダー）。今のファイルがあるバンクを選んでおく
         const auto root = VoiceFile::defaultFolder();
-        bankNames.clear();
-        if (root.isDirectory())
-            for (const auto& dir : root.findChildFiles (juce::File::findDirectories, false))
-                if (! dir.isHidden())
-                    bankNames.add (dir.getFileName());
-        bankNames.sortNatural();
+        bankNames = VoiceLibrary::listBanks (root);
         bankBox.clear (juce::dontSendNotification);
         bankBox.addItem (Lang::tr ("Unsorted（音色フォルダーの直下）", "Unsorted (top of the voice folder)"), 1);
         for (int i = 0; i < bankNames.size(); ++i)
@@ -98,14 +94,8 @@ public:
         tagButtons.clear();
         for (const auto& t : names)
         {
-            auto b = std::make_unique<juce::TextButton> (t);
-            b->setClickingTogglesState (true);
+            auto b = UIParts::makeToggle (t, *this);
             b->setToggleState (info.tags.contains (t), juce::dontSendNotification);
-            b->setColour (juce::TextButton::buttonColourId, UIColours::background);
-            b->setColour (juce::TextButton::buttonOnColourId, UIColours::accent);
-            b->setColour (juce::TextButton::textColourOnId, juce::Colours::white);
-            b->setWantsKeyboardFocus (false);
-            addAndMakeVisible (*b);
             tagButtons.push_back (std::move (b));
         }
         confirmOverwrite = false;
@@ -123,16 +113,11 @@ public:
     void paint (juce::Graphics& g) override
     {
         using namespace UIColours;
-        g.fillAll (juce::Colours::black.withAlpha (0.35f));
-        const auto box = boxBounds().toFloat();
-        g.setColour (panel);
-        g.fillRoundedRectangle (box, 8.0f);
-        g.setColour (panelEdge);
-        g.drawRoundedRectangle (box.reduced (0.5f), 8.0f, 1.0f);
+        UIParts::drawDialog (g, boxBounds());
 
         g.setColour (text);
         g.setFont (uiFont (15.0f, juce::Font::bold));
-        g.drawText ("Save As", box.reduced (16.0f, 0.0f).removeFromTop (40.0f), juce::Justification::centredLeft);
+        g.drawText ("Save As", boxBounds().toFloat().reduced (16.0f, 0.0f).removeFromTop (40.0f), juce::Justification::centredLeft);
         g.setFont (uiFont (13.0f));
         g.setColour (textDim);
         for (const auto& [r, s] : labels)
@@ -217,14 +202,6 @@ private:
     {
         const int rows = juce::jmax (1, (int) std::ceil ((double) tagButtons.size() / 5.0));
         return getLocalBounds().withSizeKeepingCentre (620, 40 + 34 + 34 + 34 + rows * 28 + 4 + 72 + 18 + 18 + 6 + 28 + 16);
-    }
-
-    static void styleEditor (juce::TextEditor& e)
-    {
-        e.setColour (juce::TextEditor::backgroundColourId, juce::Colours::white);
-        e.setColour (juce::TextEditor::textColourId, UIColours::text);
-        e.setColour (juce::TextEditor::outlineColourId, UIColours::panelEdge);
-        e.setFont (uiFont (14.0f));
     }
 
     void updateSaveButton()

@@ -9,6 +9,7 @@ const std::array<ParamDef, pid::NUM>& paramDefs()
 {
     static const juce::StringArray oct { "32'", "16'", "8'", "4'", "2'" }, offOn { "Off", "On" },
         lfoSync { "Off", "1/32", "1/16T", "1/16", "1/8T", "1/8", "1/8D", "1/4T", "1/4", "1/4D", "1/2", "1/1", "2/1", "4/1", "8/1" },
+        lfoWav { "Tri", "Sine", "Saw", "Square", "S&H" },
         wav { "Saw", "Pulse", "Tri", "Saw+Pulse", "Sine" };  // 音色ファイルは名前、エンジンは番号で見るので、足すときは最後に
     // Order must match pid::Id。拍ごとの値（pid::arpStep から）は下でまとめて作る
     static std::array<ParamDef, pid::NUM> defs { {
@@ -54,7 +55,7 @@ const std::array<ParamDef, pid::NUM>& paramDefs()
         { "pmF",  "PolyMod > Freq A",PD::Choice, 0, 1, 0, 1, "", offOn },
         { "pmPW", "PolyMod > PW A",  PD::Choice, 0, 1, 0, 1, "", offOn },
         { "pmC",  "PolyMod > Filter",PD::Choice, 0, 1, 0, 1, "", offOn },
-        { "lw",   "LFO Wave",        PD::Choice, 0, 4, 0, 1, "", { "Tri", "Sine", "Saw", "Square", "S&H" } },
+        { "lw",   "LFO Wave",        PD::Choice, 0, 4, 0, 1, "", lfoWav },
         { "lwh",  "LFO Depth By",    PD::Choice, 0, 1, 0, 1, "", { "Always", "Mod Wheel" } },
         { "lr",   "LFO Rate",        PD::Exp, .05f, 30, 5, 0, "hz", {} },
         { "lp",   "LFO > Pitch",     PD::Lin, 0, 1, 0, 0, "pct", {} },
@@ -115,7 +116,7 @@ const std::array<ParamDef, pid::NUM>& paramDefs()
         { "o2hz", "Osc B Freq",      PD::Exp, .5f, 8000, 220, 0, "hz", {} },
         // LFO の拍同期と LFO 2（1/1 = 4 拍）。初期値では前と同じ音
         { "lsy",  "LFO Sync",        PD::Choice, 0, 14, 0, 1, "", lfoSync },
-        { "l2w",  "LFO 2 Wave",      PD::Choice, 0, 4, 0, 1, "", { "Tri", "Sine", "Saw", "Square", "S&H" } },
+        { "l2w",  "LFO 2 Wave",      PD::Choice, 0, 4, 0, 1, "", lfoWav },
         { "l2s",  "LFO 2 Sync",      PD::Choice, 0, 14, 0, 1, "", lfoSync },
         { "l2r",  "LFO 2 Rate",      PD::Exp, .05f, 30, .5f, 0, "hz", {} },
         { "l2p",  "LFO 2 > Pitch",   PD::Lin, 0, 1, 0, 0, "pct", {} },
@@ -807,6 +808,32 @@ void DF8Processor::applyProgram (int index)
     updateHostDisplay (ChangeDetails().withProgramChanged (true));
 }
 
+// 番号は並び順なので、同梱の音色が増えるとずれる。どの音色だったかを、ファイル名で見つけ直す
+int DF8Processor::programFromState (const juce::ValueTree& vt) const
+{
+    const int saved = vt.getProperty ("factoryProgram", 0);
+    if (saved <= 0)
+        return 0;
+    if (vt.hasProperty ("factoryProgramFile"))
+    {
+        const auto file = vt.getProperty ("factoryProgramFile").toString();
+        for (size_t i = 0; i < factoryPrograms.size(); ++i)
+            if (factoryPrograms[i].fileName == file)
+                return (int) i + 1;
+    }
+    else
+    {
+        // ファイル名の無い状態 = 1.0.0。1.0.0 の並びは、今の並びから、そのあとに足した音色を除いたもの。
+        // 1.1.0 からはファイル名を保存するので、これから音色を足しても、ここには足さない
+        static const juce::StringArray addedIn110 { "DF Deep Gong.df8", "DF Glass Pad.df8", "DF Pure Bell.df8", "DF Round Sub.df8", "DF Sine FM EP.df8" };
+        int number = 0;
+        for (size_t i = 0; i < factoryPrograms.size(); ++i)
+            if (! addedIn110.contains (factoryPrograms[i].fileName) && ++number == saved)
+                return (int) i + 1;
+    }
+    return juce::jlimit (0, (int) factoryPrograms.size(), saved);
+}
+
 //==============================================================================
 void DF8Processor::getStateInformation (juce::MemoryBlock& destData)
 {
@@ -816,7 +843,9 @@ void DF8Processor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("voiceInfo", juce::JSON::toString (VoiceFile::infoToVar (getVoiceInfo()), true), nullptr);
     state.setProperty ("voiceFile", getVoiceFile().getFullPathName(), nullptr);
     state.setProperty ("voiceModified", isVoiceModified(), nullptr);
-    state.setProperty ("factoryProgram", currentProgram.load(), nullptr);
+    const int program = currentProgram.load();
+    state.setProperty ("factoryProgram", program, nullptr);
+    state.setProperty ("factoryProgramFile", program > 0 ? factoryPrograms[(size_t) (program - 1)].fileName : juce::String(), nullptr);
     state.setProperty ("miniKeyboard", miniKeyboardShown.load(), nullptr);
     state.setProperty ("pcKeyOctave", pcKeyOctave.load(), nullptr);
     state.setProperty ("miniScope", miniScopeShown.load(), nullptr);
@@ -840,7 +869,7 @@ void DF8Processor::setStateInformation (const void* data, int sizeInBytes)
             if (vt.hasProperty ("uiScale"))
                 uiScale = (float) vt.getProperty ("uiScale");
             miniKeyboardShown = (bool) vt.getProperty ("miniKeyboard", defaultMiniKeyboardShown());
-            pcKeyOctave = juce::jlimit (2, 8, (int) vt.getProperty ("pcKeyOctave", 5));
+            pcKeyOctave = juce::jlimit (pcKey::kMinOctave, pcKey::kMaxOctave, (int) vt.getProperty ("pcKeyOctave", pcKey::kDefaultOctave));
             miniScopeShown = (bool) vt.getProperty ("miniScope", true);
             scope3D = (bool) vt.getProperty ("scope3D", false);
             tuning = juce::jlimit (kMinTuning, kMaxTuning, (float) vt.getProperty ("tuning", 440.0f));
@@ -848,7 +877,7 @@ void DF8Processor::setStateInformation (const void* data, int sizeInBytes)
             cancelPendingUpdate();
             pendingProgram = -1;
             filterBypass = false;
-            currentProgram = juce::jlimit (0, getNumPrograms() - 1, (int) vt.getProperty ("factoryProgram", 0));
+            currentProgram = programFromState (vt);
 
             // 今の音色の情報。ライブラリーより前の状態には無いので、そのころのプリセットの名前にする
             VoiceFile::Info info;
@@ -861,11 +890,6 @@ void DF8Processor::setStateInformation (const void* data, int sizeInBytes)
                     file = juce::File (path);
                 modified = (bool) vt.getProperty ("voiceModified", false);
             }
-            // 番号は並び順なので、同梱の音色が増えるとずれる。前の版の番号は、音色の名前で合わせ直す
-            if (const int saved = currentProgram.load(); saved > 0 && factoryPrograms[(size_t) (saved - 1)].name != info.name)
-                for (size_t i = 0; i < factoryPrograms.size(); ++i)
-                    if (factoryPrograms[i].name == info.name)
-                        currentProgram = (int) i + 1;
             if (! vt.hasProperty ("voiceInfo") && vt.hasProperty ("program"))
             {
                 static const char* oldPresets[] { "DF SEM Brass", "DF Ladder Bass", "DF Poly Mod Bell", "DF Sync Lead",
@@ -874,7 +898,7 @@ void DF8Processor::setStateInformation (const void* data, int sizeInBytes)
                 info.name = juce::isPositiveAndBelow (old, (int) std::size (oldPresets)) ? oldPresets[old] : "Init";
             }
 
-            for (auto key : { "program", "uiScale", "voiceInfo", "voiceFile", "voiceModified", "factoryProgram", "miniKeyboard", "pcKeyOctave", "miniScope", "scope3D", "tuning" })
+            for (auto key : { "program", "uiScale", "voiceInfo", "voiceFile", "voiceModified", "factoryProgram", "factoryProgramFile", "miniKeyboard", "pcKeyOctave", "miniScope", "scope3D", "tuning" })
                 vt.removeProperty (key, nullptr);
             // 前の版の状態に無いパラメーター（あとから足したもの）は初期値に。
             // 書いておかないと replaceState は今の値をそのまま残す

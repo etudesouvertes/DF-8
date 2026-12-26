@@ -4,6 +4,7 @@
 #include "BrandData.h"
 #include "UIColours.h"
 #include "UIFont.h"
+#include "UIParts.h"
 #include "VoiceFile.h"
 #include "Lang.h"
 
@@ -20,8 +21,7 @@ public:
         logo = juce::Drawable::createFromImageData (BrandData::etudesouvertesmarkwhite_svg, BrandData::etudesouvertesmarkwhite_svgSize);
         for (auto* b : { &closeButton, &folderButton })
         {
-            b->setColour (juce::TextButton::buttonColourId, UIColours::background);
-            b->setWantsKeyboardFocus (false);
+            UIParts::styleButton (*b);
             addAndMakeVisible (*b);
         }
         closeButton.onClick = [this] { close(); };
@@ -76,12 +76,7 @@ public:
     void paint (juce::Graphics& g) override
     {
         using namespace UIColours;
-        g.fillAll (juce::Colours::black.withAlpha (0.35f));
-        const auto box = boxBounds().toFloat();
-        g.setColour (panel);
-        g.fillRoundedRectangle (box, 8.0f);
-        g.setColour (panelEdge);
-        g.drawRoundedRectangle (box.reduced (0.5f), 8.0f, 1.0f);
+        UIParts::drawDialog (g, boxBounds());
 
         auto head = boxBounds().reduced (20, 16).removeFromTop (64);
         const auto mark = head.removeFromLeft (64).toFloat();  // マークは白いので、濃い地に置く

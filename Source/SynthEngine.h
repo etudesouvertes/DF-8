@@ -22,6 +22,7 @@
 //    Once nothing moves, q[] is exactly p[], so a held setting sounds exactly as before.
 //    A sounding voice that takes a new note glides the same way in velocity and pan (Mono, or when all 8 voices are busy)
 #include "Params.h"
+#include "XorShift.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -310,7 +311,7 @@ public:
     bool isSettled() const
     {
         if (nMoving > 0 || mixG.v != mixG.t) return false;
-        for (auto* f : { &fdDrv, &fdEq, &fdPha, &fdCho, &fdDly, &fdRev, &fdHpf, &fdByp }) if (f->w != f->target || f->flush) return false;
+        for (auto* f : fades()) if (f->w != f->target || f->flush) return false;
         for (int i = 0; i < pid::arpOn; ++i)
             if (i != pid::fxCho && q[i] != p[i]) return false;   // fxCho: also off while the chorus mode is Off
         return true;
@@ -379,8 +380,7 @@ public:
             if (q[pid::fxDrv] > 0.5f && q[pid::drv] > 0.001f)
             {
                 const float xL = L, xR = R;
-                dd = 1.0f + q[pid::drv] * 8.0f;
-                dn2 = 1.0f / std::sqrt (dd);
+                const float dd = 1.0f + q[pid::drv] * 8.0f, dn2 = 1.0f / std::sqrt (dd);
                 // Soft (tanh, as before) / Tube (biased, even harmonics, DC removed) / Fuzz (hard, nearly square)
                 const int type = (int) q[pid::drt];
                 if (type == 0) { L = th (L * dd) * dn2; R = th (R * dd) * dn2; }
@@ -395,7 +395,7 @@ public:
                 else
                 {
                     // ×0.72: about as loud as Soft and Tube across the Amount range (within ~2.5 dB)
-                    auto fuzz = [this] (float x) { const float v = x * dd * 3.0f; return std::copysign (1.0f - std::exp (-std::abs (v)), v) * dn2 * 0.72f; };
+                    auto fuzz = [dd, dn2] (float x) { const float v = x * dd * 3.0f; return std::copysign (1.0f - std::exp (-std::abs (v)), v) * dn2 * 0.72f; };
                     L = fuzz (L); R = fuzz (R);
                 }
                 // Tone: tilt around 800 Hz (0 = untouched). The low-pass always runs, so turning Tone up starts smoothly
@@ -645,14 +645,10 @@ private:
             for (auto& a : ay) for (auto& b : a) for (auto& x : b) x = 0.0f;
         }
 
-        // d samples ago. The whole samples and the fraction apart: (float) w - d would lose the fraction as w grows
+        // d samples ago, in a line of size samples (a power of two) that starts at base
         float at (const std::vector<float>& b, int base, int size, float d) const
         {
-            const int di = (int) d;
-            const float fr = d - (float) di;
-            const int i = w - di;
-            const float a = b[(size_t) (base + (i & (size - 1)))];
-            return a + (b[(size_t) (base + ((i - 1) & (size - 1)))] - a) * fr;
+            return rdLong (b.data() + base, w, d, size - 1);
         }
 
         // Schroeder all-pass on diffuser k (of 2 * ND)
@@ -896,7 +892,6 @@ private:
     float lpv = 0, lfv = 0, lpwv = 0, lav = 0;
     uint32_t tick = 0, ageCounter = 0, rng = kSeed;
     int turn = 0;  // Poly: the voice whose turn it is
-    float dd = 1, dn2 = 1;
     // drive: Tube's DC removal, Tone's tilt; chorus: rate / depth multipliers and dry / wet (1 / 1 = as before)
     float tubeZ[2] {}, tubeC = 0, tiltZ[2] {}, tiltC = 0, tiltLo = 1, tiltHi = 1;
     bool tiltOn = false;
@@ -937,23 +932,21 @@ private:
 
     float hpW = 0.0f;     // shape (fdHpf.w)
     float byW = 0.0f;     // shape (fdByp.w)
-    std::array<Fade*, 8> fades() { return { &fdDrv, &fdEq, &fdPha, &fdCho, &fdDly, &fdRev, &fdHpf, &fdByp }; }
+    // every fade, in one list (a new one goes here)
+    template <class F, class E> static std::array<F*, 8> fadesOf (E& e) { return { &e.fdDrv, &e.fdEq, &e.fdPha, &e.fdCho, &e.fdDly, &e.fdRev, &e.fdHpf, &e.fdByp }; }
+    std::array<Fade*, 8> fades() { return fadesOf<Fade> (*this); }
+    std::array<const Fade*, 8> fades() const { return fadesOf<const Fade> (*this); }
     float dInG = 1.0f, rvInG = 1.0f;  // input fade-in of the delay / reverb when they start from silence
 
     static float shape (float w) { return w * w * (3.0f - 2.0f * w); }  // S-curve: no corner where a fade starts or ends
 
-    // switches that change the sound at once (in the voices), and the effect switches that fade (updateFades)
-    static bool isSwitch (int i)
-    {
-        using namespace pid;
-        switch (i)
-        {
-            case o1w: case o1o: case o2w: case o2o: case o2s: case o2k: case sync: case o3w: case o3o: case ft: case fsm:
-            case pmF: case pmPW: case pmC: case lw: case lwh: case vm: case dsy: case phS:
-            case lsy: case l2w: case l2s: case tcs: case stk: return true;
-            default: return false;
-        }
-    }
+    // switches that change the sound at once (syncDiscrete), in one list. Voice Mode too, but it also regroups the voices
+    static constexpr int kSwitches[] { pid::o1w, pid::o1o, pid::o2w, pid::o2o, pid::o2s, pid::o2k, pid::sync, pid::o3w, pid::o3o, pid::ft, pid::fsm,
+                                       pid::pmF, pid::pmPW, pid::pmC, pid::lw, pid::lwh, pid::dsy, pid::phS,
+                                       pid::lsy, pid::l2w, pid::l2s, pid::tcs, pid::stk };
+    static bool isSwitch (int i) { return i == pid::vm || std::find (std::begin (kSwitches), std::end (kSwitches), i) != std::end (kSwitches); }
+
+    // the effect switches that fade (updateFades)
     static bool isFaded (int i)
     {
         using namespace pid;
@@ -972,10 +965,7 @@ private:
 
     void syncDiscrete()
     {
-        for (int i : { pid::o1w, pid::o1o, pid::o2w, pid::o2o, pid::o2s, pid::o2k, pid::sync, pid::o3w, pid::o3o, pid::ft, pid::fsm,
-                       pid::pmF, pid::pmPW, pid::pmC, pid::lw, pid::lwh, pid::dsy, pid::phS,
-                       pid::lsy, pid::l2w, pid::l2s, pid::tcs, pid::stk })
-            q[i] = p[i];
+        for (int i : kSwitches) q[i] = p[i];
         if (q[pid::sync] < 0.5f)
             for (auto& x : v) x.fix = 0.0f;
         if (q[pid::vm] != p[pid::vm]) { q[pid::vm] = p[pid::vm]; regroup(); }
@@ -1188,7 +1178,7 @@ private:
     }
     float hg = 0, hk = 1;  // high-pass coefficients (same for every voice)
 
-    float rnd() { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return (float) rng * (2.0f / 4294967296.0f) - 1.0f; }
+    float rnd() { return (float) xorshift32 (rng) * (2.0f / 4294967296.0f) - 1.0f; }
     float rnd01() { return rnd() * 0.5f + 0.5f; }
 
     static float th (float x) { return x < -3.0f ? -1.0f : x > 3.0f ? 1.0f : x * (27.0f + x * x) / (27.0f + 9.0f * x * x); }
@@ -1250,15 +1240,17 @@ private:
 
     // Long delay line: the whole samples and the fraction apart, so the fraction stays exact however far the write
     // position has run (pos = w - d in float loses it once w is large)
-    static float rdLong (const float* b, int w, double d, int mask)
+    template <class T>
+    static float rdLong (const float* b, int w, T d, int mask)
     {
         const int di = (int) d;
-        const float f = (float) (d - di);
+        const float f = (float) (d - (T) di);
         const int i = w - di;
         const float a = b[i & mask];
         return a + (b[(i - 1) & mask] - a) * f;
     }
 
+    // Short delay line (the chorus): w stays small there
     static float rd (const float* b, int w, float d, int mask)
     {
         const float pos = (float) w - d;

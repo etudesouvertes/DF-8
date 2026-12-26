@@ -3,6 +3,7 @@
 #include "PluginProcessor.h"
 #include "UIColours.h"
 #include "UIFont.h"
+#include "UIParts.h"
 #include "ParamHelp.h"
 
 // FX のページの上の帯: エフェクトのつながり（DRIVE → EQ → PHASER → CHORUS → DELAY → REVERB → OUT）。
@@ -58,11 +59,7 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        const auto b = getLocalBounds().toFloat();
-        g.setColour (col::mod);
-        g.fillRoundedRectangle (b, 10.0f);
-        g.setColour (col::line);
-        g.drawRoundedRectangle (b.reduced (0.5f), 10.0f, 1.0f);
+        UIParts::drawPanel (g, getLocalBounds().toFloat());
         g.setColour (col::mute);
         g.setFont (uiFont (12.0f, juce::Font::bold));
         g.drawText ("SIGNAL FLOW", 10, 6, 200, 14, juce::Justification::centredLeft);

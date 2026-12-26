@@ -4,6 +4,7 @@
 namespace pid
 {
 inline constexpr int kArpSteps = 32;  // アルペジエーターの拍の数（最大）
+enum ArpLane { laneVel, laneGate, laneOct, lanePlay, kArpLanes };  // 拍ごとの値の種類
 
 enum Id
 {
@@ -32,10 +33,14 @@ enum Id
     stk,                            // Poly で 1 音に重ねるボイスの数（あとから足した。初期値は重ねない）
     arpOn, arpMode, arpOct, arpRate, arpLen, arpSwing, arpLatch, arpBpm,
     arpStep,  // ここから拍ごとの値: Velocity ×32、Gate ×32、Octave ×32、Play ×32（arpStepId で番号を出す）
-    NUM = arpStep + 4 * kArpSteps
+    NUM = arpStep + kArpLanes * kArpSteps
 };
 
-// 拍ごとの値の種類
-enum ArpLane { laneVel, laneGate, laneOct, lanePlay, kArpLanes };
 inline constexpr int arpStepId (int lane, int step) { return arpStep + lane * kArpSteps + step; }
+}
+
+// PC キーボードの Z で鳴る音のオクターブ（画面の鍵盤と、プロジェクトの保存で使う）
+namespace pcKey
+{
+inline constexpr int kMinOctave = 2, kMaxOctave = 8, kDefaultOctave = 5;  // 5 → Z = C4（ノート 60）
 }

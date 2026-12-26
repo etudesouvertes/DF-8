@@ -3,6 +3,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "UIColours.h"
 #include "UIFont.h"
+#include "UIParts.h"
 #include "VoiceLibrary.h"
 #include "Lang.h"
 
@@ -18,33 +19,20 @@ public:
     std::function<void (const juce::File&)> onLoad;  // ダブルクリックで読み込む
     std::function<void()> onClose;
 
-    static void styleButton (juce::TextButton& b)
-    {
-        b.setColour (juce::TextButton::buttonColourId, UIColours::background);
-        b.setWantsKeyboardFocus (false);
-    }
-    static void styleEditor (juce::TextEditor& e)
-    {
-        e.setColour (juce::TextEditor::backgroundColourId, juce::Colours::white);
-        e.setColour (juce::TextEditor::textColourId, UIColours::text);
-        e.setColour (juce::TextEditor::outlineColourId, UIColours::panelEdge);
-        e.setFont (uiFont (13.0f));
-    }
-
     //==========================================================================
     // 確認・名前の入力（整理画面に重ねる）。ボタンは最大 3 つ、空文字のボタンは出さない。最後のボタン = やめる
     struct Prompt final : public juce::Component
     {
         Prompt()
         {
-            styleEditor (input);
+            UIParts::styleEditor (input);
             input.onReturnKey = [this] { press (0); };
             input.onEscapeKey = [this] { press (lastButton()); };
             addChildComponent (input);
             for (int i = 0; i < 3; ++i)
             {
                 auto& b = buttons[(size_t) i];
-                styleButton (b);
+                UIParts::styleButton (b);
                 b.onClick = [this, i] { press (i); };
                 addChildComponent (b);
             }
@@ -90,12 +78,7 @@ public:
         void paint (juce::Graphics& g) override
         {
             using namespace UIColours;
-            g.fillAll (juce::Colours::black.withAlpha (0.35f));
-            const auto box = boxBounds().toFloat();
-            g.setColour (panel);
-            g.fillRoundedRectangle (box, 8.0f);
-            g.setColour (panelEdge);
-            g.drawRoundedRectangle (box.reduced (0.5f), 8.0f, 1.0f);
+            UIParts::drawDialog (g, boxBounds());
             g.setColour (UIColours::text);
             g.setFont (sentenceFont (13.0f));
             g.drawFittedText (text, boxBounds().reduced (16, 0).removeFromTop (56).withTrimmedTop (10), juce::Justification::topLeft, 3, 1.0f);
@@ -161,7 +144,7 @@ public:
             addAndMakeVisible (list);
             for (auto* b : { &newBank, &renameBank, &deleteBank })
             {
-                styleButton (*b);
+                UIParts::styleButton (*b);
                 addAndMakeVisible (*b);
             }
             newBank.onClick = [this] { owner.askNewBank (*this); };
@@ -308,7 +291,7 @@ public:
         for (auto* b : { &copyRight, &moveRight, &copyLeft, &moveLeft, &closeButton, &setCategoryButton, &addTagButton,
                          &removeTagButton, &deleteVoicesButton, &tagAddButton, &tagRenameButton, &tagDeleteButton, &tagUpButton, &tagDownButton })
         {
-            styleButton (*b);
+            UIParts::styleButton (*b);
             addAndMakeVisible (*b);
         }
         copyRight.onClick = [this] { transferSelection (left, false); };
@@ -336,7 +319,7 @@ public:
         tagList.setColour (juce::ListBox::backgroundColourId, juce::Colours::white);
         tagList.setWantsKeyboardFocus (false);
         addAndMakeVisible (tagList);
-        styleEditor (tagInput);
+        UIParts::styleEditor (tagInput);
         tagInput.onReturnKey = [this] { unfocusAllComponents(); };
         tagInput.onEscapeKey = [this] { unfocusAllComponents(); };
         addAndMakeVisible (tagInput);
@@ -364,9 +347,9 @@ public:
             if (! initialised)  // 最初は右の列を 2 つ目のバンクに
             {
                 initialised = true;
-                contents = VoiceLibrary::scan (VoiceFile::defaultFolder());
-                left.bank = contents.banks[0];
-                right.bank = contents.banks.size() > 1 ? contents.banks[1] : contents.banks[0];
+                const auto banks = VoiceLibrary::listBanks (VoiceFile::defaultFolder());
+                left.bank = banks[0];
+                right.bank = banks[banks.size() > 1 ? 1 : 0];
             }
             rescan();
         }
@@ -379,7 +362,6 @@ public:
     Column& getRight() { return right; }
     Prompt& getPrompt() { return prompt; }
     const VoiceLibrary::Contents& getContents() const { return contents; }
-    const juce::StringArray& getCandidates() const { return candidates; }
 
     //==========================================================================
     // 移動・コピー（from の列で選んだ音色を、もう一方の列のバンクへ）
@@ -696,17 +678,8 @@ public:
         using namespace UIColours;
         g.fillAll (col::bg);
         for (auto* c : { &left, &right })
-        {
-            const auto r = c->getBounds().expanded (6).toFloat();
-            g.setColour (panel);
-            g.fillRoundedRectangle (r, 8.0f);
-            g.setColour (c == active ? accent : panelEdge);
-            g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, 1.0f);
-        }
-        g.setColour (panel);
-        g.fillRoundedRectangle (sidePanel.toFloat(), 8.0f);
-        g.setColour (panelEdge);
-        g.drawRoundedRectangle (sidePanel.toFloat().reduced (0.5f), 8.0f, 1.0f);
+            UIParts::drawPanel (g, c->getBounds().expanded (6).toFloat(), 8.0f, c == active ? accent : panelEdge);
+        UIParts::drawPanel (g, sidePanel.toFloat(), 8.0f);
         if (left.bank == right.bank)
         {
             g.setColour (accent);
@@ -904,13 +877,7 @@ private:
         tagRows.clear();
         for (const auto& t : candidates)
             tagRows.push_back ({ t, true, 0 });
-        juce::StringArray extra;
-        for (const auto& e : contents.entries)
-            for (const auto& t : e.info.tags)
-                if (! candidates.contains (t))
-                    extra.addIfNotAlreadyThere (t);
-        extra.sortNatural();
-        for (const auto& t : extra)
+        for (const auto& t : VoiceLibrary::tagsNotIn (candidates, contents.entries))
             tagRows.push_back ({ t, false, 0 });
         for (auto& row : tagRows)
             for (const auto& e : contents.entries)
@@ -937,9 +904,9 @@ private:
         repaint();
     }
 
-    void applyToSelection (const std::function<void (VoiceFile::Info&)>& change)
+    // 情報欄をまとめて書き換える。書き換えられなかった数を返す
+    int rewriteFiles (const juce::Array<juce::File>& files, const std::function<void (VoiceFile::Info&)>& change)
     {
-        const auto files = active->selectedFiles();
         const auto current = currentFile();
         int failed = 0;
         for (const auto& f : files)
@@ -950,9 +917,20 @@ private:
             else if (f == current)
                 notifyCurrent (f, &info);
         }
-        rescan();
+        return failed;
+    }
+
+    void showRewriteFailures (int failed)
+    {
         if (failed > 0)
             showMessage (juce::String (failed) + Lang::tr (" 個の音色ファイルを書き換えられませんでした", " voice file(s) could not be rewritten"));
+    }
+
+    void applyToSelection (const std::function<void (VoiceFile::Info&)>& change)
+    {
+        const int failed = rewriteFiles (active->selectedFiles(), change);
+        rescan();
+        showRewriteFailures (failed);
     }
 
     int findTagRow (const juce::String& tag) const
@@ -974,19 +952,11 @@ private:
 
     void rewriteFilesWithTag (const juce::String& tag, const std::function<void (VoiceFile::Info&)>& change)
     {
-        const auto current = currentFile();
-        int failed = 0;
+        juce::Array<juce::File> files;
         for (const auto& e : contents.entries)
             if (e.info.tags.contains (tag))
-            {
-                VoiceFile::Info info;
-                if (! VoiceLibrary::rewriteInfo (e.file, change, &info))
-                    ++failed;
-                else if (e.file == current)
-                    notifyCurrent (e.file, &info);
-            }
-        if (failed > 0)
-            showMessage (juce::String (failed) + Lang::tr (" 個の音色ファイルを書き換えられませんでした", " voice file(s) could not be rewritten"));
+                files.add (e.file);
+        showRewriteFailures (rewriteFiles (files, change));
     }
 
     void saveCandidates()

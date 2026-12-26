@@ -87,7 +87,7 @@ public:
     // 画面下の鍵盤（Mini Keyboard）を出すか。隠しても PC キーボードでは弾ける。プロジェクトに保存する
     std::atomic<bool> miniKeyboardShown { true };
     bool defaultMiniKeyboardShown() const { return wrapperType != wrapperType_VST3; }  // DAW では最初は隠す（BZ-16 と同じ）
-    std::atomic<int> pcKeyOctave { 5 };  // PC キーボードの Z で鳴る音のオクターブ（5 → C4）。プロジェクトに保存する
+    std::atomic<int> pcKeyOctave { pcKey::kDefaultOctave };  // PC キーボードの Z で鳴る音のオクターブ（5 → C4）。プロジェクトに保存する
     std::atomic<bool> miniScopeShown { true };  // 画面下の波形とスペクトル（Mini Scope）を出すか。プロジェクトに保存する
     std::atomic<bool> fxShown { false };     // FX のページを開いているか（同じく）
     std::atomic<bool> modShown { false };    // Mod のページを開いているか（同じく）
@@ -150,6 +150,7 @@ private:
         int size = 0;
     };
     std::vector<FactoryProgram> factoryPrograms;
+    int programFromState (const juce::ValueTree&) const;  // 保存した状態の、DAW のプログラムの番号
     std::atomic<int> currentProgram { 0 }, pendingProgram { -1 };
     void loadFactoryPrograms();
     void applyProgram (int index);

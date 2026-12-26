@@ -202,6 +202,7 @@ DF8Editor::DF8Editor (DF8Processor& p)
         "Wave", "Depth by", "Rate", "Pitch", "Filter", "PW", "Delay", "Amp",
         "Mode", "Detune", "Glide", "Vintage", "Spread", "Bend",
         "Chorus", "Drive", "Delay", "Feedback", "Mix", "Type", "Decay", "Mix", "Volume" };
+    static_assert (std::size (shortNames) == vol + 1);  // 番号の順（o1w〜vol）。あとから足したものは laterName に
 
     // FX のページでの名前（いつもの段では「Delay」「Chorus」などと出すもの）
     auto fxName = [] (int idx) -> juce::String
@@ -281,11 +282,8 @@ DF8Editor::DF8Editor (DF8Processor& p)
             }
             else
             {
-                c->slider = std::make_unique<juce::Slider> (juce::Slider::RotaryVerticalDrag, juce::Slider::TextBoxBelow);
-                c->slider->setRotaryParameters (juce::MathConstants<float>::pi * 1.25f, juce::MathConstants<float>::pi * 2.75f, true);
-                c->slider->setTextBoxStyle (juce::Slider::TextBoxBelow, false, 70, 16);
-                c->slider->setMouseDragSensitivity (180);
-                c->slider->setVelocityModeParameters (0.6, 1, 0.08, true, juce::ModifierKeys::shiftModifier);
+                c->slider = std::make_unique<juce::Slider>();
+                UIParts::styleKnob (*c->slider);
                 c->slider->getProperties().set ("bi", d.a < 0);
                 content.addAndMakeVisible (*c->slider);
                 c->sAtt = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, d.id, *c->slider);
@@ -306,26 +304,17 @@ DF8Editor::DF8Editor (DF8Processor& p)
     voiceNameLabel.setMouseCursor (juce::MouseCursor::PointingHandCursor);
     voiceNameLabel.addMouseListener (this, false);
     content.addAndMakeVisible (voiceNameLabel);
-    libraryButton.setClickingTogglesState (true);
-    libraryButton.setColour (juce::TextButton::buttonOnColourId, col::ink);
-    libraryButton.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
-    libraryButton.onClick = [this] { setLibraryShown (libraryButton.getToggleState()); };
-    scopeButton.setClickingTogglesState (true);
-    scopeButton.setColour (juce::TextButton::buttonOnColourId, col::ink);
-    scopeButton.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
-    scopeButton.onClick = [this] { setScopeShown (scopeButton.getToggleState()); };
-    arpButton.setClickingTogglesState (true);
-    arpButton.setColour (juce::TextButton::buttonOnColourId, col::ink);
-    arpButton.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
-    arpButton.onClick = [this] { setArpShown (arpButton.getToggleState()); };
-    fxButton.setClickingTogglesState (true);
-    fxButton.setColour (juce::TextButton::buttonOnColourId, col::ink);
-    fxButton.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
-    fxButton.onClick = [this] { setFxShown (fxButton.getToggleState()); };
-    modButton.setClickingTogglesState (true);
-    modButton.setColour (juce::TextButton::buttonOnColourId, col::ink);
-    modButton.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
-    modButton.onClick = [this] { setModShown (modButton.getToggleState()); };
+    auto pageButton = [this] (juce::TextButton& b, void (DF8Editor::*show) (bool))
+    {
+        b.setClickingTogglesState (true);
+        UIParts::styleOnColour (b, col::ink);
+        b.onClick = [this, &b, show] { (this->*show) (b.getToggleState()); };
+    };
+    pageButton (libraryButton, &DF8Editor::setLibraryShown);
+    pageButton (scopeButton, &DF8Editor::setScopeShown);
+    pageButton (arpButton, &DF8Editor::setArpShown);
+    pageButton (fxButton, &DF8Editor::setFxShown);
+    pageButton (modButton, &DF8Editor::setModShown);
     openButton.onClick = [this] { openVoiceFile(); };
     saveButton.onClick = [this] { saveVoice(); };
     saveAsButton.onClick = [this] { saveVoiceAs(); };
@@ -340,16 +329,13 @@ DF8Editor::DF8Editor (DF8Processor& p)
     };
     panicButton.setColour (juce::TextButton::buttonColourId, col::red);
     panicButton.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
-    miniKeyboardButton.setColour (juce::TextButton::buttonOnColourId, col::ink);
-    miniKeyboardButton.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
+    UIParts::styleOnColour (miniKeyboardButton, col::ink);
     miniKeyboardButton.setToggleState (proc.miniKeyboardShown.load(), juce::dontSendNotification);
     miniKeyboardButton.onClick = [this] { setMiniKeyboardShown (! proc.miniKeyboardShown.load()); };
-    miniScopeButton.setColour (juce::TextButton::buttonOnColourId, col::ink);
-    miniScopeButton.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
+    UIParts::styleOnColour (miniScopeButton, col::ink);
     miniScopeButton.setToggleState (proc.miniScopeShown.load(), juce::dontSendNotification);
     miniScopeButton.onClick = [this] { setMiniScopeShown (! proc.miniScopeShown.load()); };
-    filterBypassButton.setColour (juce::TextButton::buttonOnColourId, col::red);
-    filterBypassButton.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
+    UIParts::styleOnColour (filterBypassButton, col::red);
     filterBypassButton.onClick = [this]
     {
         proc.filterBypass = ! proc.filterBypass.load();
@@ -605,8 +591,8 @@ void DF8Editor::setPcKeyOctave (int octave)
 DF8Editor::~DF8Editor()
 {
     proc.filterBypass = false;  // 画面がないと、外したままなのに気づけない
-    if (std::abs (uiScale - savedScale) > 0.0005f)  // 変えてすぐ閉じたときも覚える
-        AppSettings::setValue ("uiScale", juce::roundToInt (uiScale * 1000.0f) / 1000.0);
+    if (scaleChanged())  // 変えてすぐ閉じたときも覚える
+        rememberScale();
     removeMouseListener (&clickFocus);
     setLookAndFeel (nullptr);
 }
@@ -634,6 +620,12 @@ void DF8Editor::setUiScale (float scale)
     uiScale = juce::jlimit (kMinScale, maxScale(), scale);
     updateSize();
     refreshScaleBox();
+}
+
+void DF8Editor::rememberScale()
+{
+    AppSettings::setValue ("uiScale", juce::roundToInt (uiScale * 1000.0f) / 1000.0);
+    savedScale = uiScale;
 }
 
 void DF8Editor::refreshScaleBox()
@@ -692,12 +684,11 @@ void DF8Editor::timerCallback()
     if (changed) content.repaint (ledArea);
 
     // 拡大率は、変わってから 1 秒ほど落ち着いたら settings.json に覚える（ドラッグ中に何度も書かない）
-    if (std::abs (uiScale - savedScale) > 0.0005f)
+    if (scaleChanged())
     {
         if (++scaleSaveTicks >= 20)
         {
-            AppSettings::setValue ("uiScale", juce::roundToInt (uiScale * 1000.0f) / 1000.0);
-            savedScale = uiScale;
+            rememberScale();
             scaleSaveTicks = 0;
             refreshScaleBox();
         }
@@ -786,60 +777,34 @@ void DF8Editor::closePagesExcept (juce::Component* keep)
     if (keep != &touchMeter && touchMeter.isVisible()) setModShown (false);
 }
 
-void DF8Editor::setLibraryShown (bool shown)
+void DF8Editor::showPage (juce::Component& page, juce::TextButton& button, std::atomic<bool>& flag, bool shown)
 {
     if (shown)
-        closePagesExcept (&library);
-    proc.libraryShown = shown;
-    libraryButton.setToggleState (shown, juce::dontSendNotification);
+        closePagesExcept (&page);
+    flag = shown;
+    button.setToggleState (shown, juce::dontSendNotification);
+    page.setVisible (shown);
+    updatePageCover();
+}
+
+void DF8Editor::setLibraryShown (bool shown)
+{
     if (! shown)
         library.hideConfirm();
-    library.setVisible (shown);
-    updatePageCover();
+    showPage (library, libraryButton, proc.libraryShown, shown);
 }
 
 void DF8Editor::setScopeShown (bool shown)
 {
-    if (shown)
-        closePagesExcept (&scopePage);
-    proc.scopeShown = shown;
-    scopeButton.setToggleState (shown, juce::dontSendNotification);
-    scopePage.setVisible (shown);
+    showPage (scopePage, scopeButton, proc.scopeShown, shown);
     miniScope.setVisible (proc.miniScopeShown.load() && ! shown);  // Scope のページでは隠し、その帯もページに使う
     miniScopeButton.setEnabled (! shown);
     layoutContent();
-    updatePageCover();
 }
 
-void DF8Editor::setArpShown (bool shown)
-{
-    if (shown)
-        closePagesExcept (&arpPage);
-    proc.arpShown = shown;
-    arpButton.setToggleState (shown, juce::dontSendNotification);
-    arpPage.setVisible (shown);
-    updatePageCover();
-}
-
-void DF8Editor::setFxShown (bool shown)
-{
-    if (shown)
-        closePagesExcept (&fxFlow);
-    proc.fxShown = shown;
-    fxButton.setToggleState (shown, juce::dontSendNotification);
-    fxFlow.setVisible (shown);
-    updatePageCover();
-}
-
-void DF8Editor::setModShown (bool shown)
-{
-    if (shown)
-        closePagesExcept (&touchMeter);
-    proc.modShown = shown;
-    modButton.setToggleState (shown, juce::dontSendNotification);
-    touchMeter.setVisible (shown);
-    updatePageCover();
-}
+void DF8Editor::setArpShown (bool shown) { showPage (arpPage, arpButton, proc.arpShown, shown); }
+void DF8Editor::setFxShown (bool shown)  { showPage (fxFlow, fxButton, proc.fxShown, shown); }
+void DF8Editor::setModShown (bool shown) { showPage (touchMeter, modButton, proc.modShown, shown); }
 
 void DF8Editor::TouchMeter::paint (juce::Graphics& g)
 {
@@ -927,18 +892,29 @@ void DF8Editor::setMiniScopeShown (bool shown)
     refreshScaleBox();
 }
 
-void DF8Editor::saveVoice()
+// Factory の音色は更新で上書きされるので、そのまま上書きせず Save As を開く（Factory だと知らせる）
+bool DF8Editor::canOverwriteVoice() const
 {
     const auto file = proc.getVoiceFile();
-    // Factory の音色は更新で上書きされるので、そのまま上書きせず Save As を開く（Factory だと知らせる）
-    if (file == juce::File() || ! file.getParentDirectory().isDirectory() || FactoryVoices::contains (file))
+    return file != juce::File() && file.getParentDirectory().isDirectory() && ! FactoryVoices::contains (file);
+}
+
+bool DF8Editor::overwriteVoice()
+{
+    juce::String message;
+    const bool ok = proc.saveVoice (proc.getVoiceFile(), proc.getVoiceInfo(), message);
+    setStatus (message);
+    return ok;
+}
+
+void DF8Editor::saveVoice()
+{
+    if (! canOverwriteVoice())
     {
         saveVoiceAs();
         return;
     }
-    juce::String message;
-    proc.saveVoice (file, proc.getVoiceInfo(), message);
-    setStatus (message);
+    overwriteVoice();
     if (library.isVisible())
         library.rescan();
 }
@@ -1004,12 +980,9 @@ void DF8Editor::confirmDiscard (const juce::String& saveText, const juce::String
 
 void DF8Editor::saveThen (std::function<void()> action, std::function<void()> cancelled)
 {
-    const auto file = proc.getVoiceFile();
-    if (file != juce::File() && file.getParentDirectory().isDirectory() && ! FactoryVoices::contains (file))
+    if (canOverwriteVoice())
     {
-        juce::String message;
-        const bool ok = proc.saveVoice (file, proc.getVoiceInfo(), message);
-        setStatus (message);
+        const bool ok = overwriteVoice();
         if (ok && action)
             action();
         else if (! ok && cancelled)
@@ -1132,23 +1105,14 @@ void DF8Editor::paintContent (juce::Graphics& g)
                             : (pageCoversTop() && si < (size_t) kLibrarySections) || scopePage.isVisible())
             continue;  // ページで覆う / FX のページの段は、開いているときだけ
         const auto& s = sections[si];
-        const auto b = s.bounds.toFloat();
-        g.setColour (col::mod);
-        g.fillRoundedRectangle (b, 10.0f);
-        g.setColour (col::line);
-        g.drawRoundedRectangle (b.reduced (0.5f), 10.0f, 1.0f);
+        UIParts::drawPanel (g, s.bounds.toFloat());
         g.setColour (col::mute);
         g.setFont (uiFont (12.0f, juce::Font::bold));
         g.drawText (s.title, s.bounds.getX() + 10, s.bounds.getY() + 6, s.bounds.getWidth() - 20, 14, juce::Justification::centredLeft);
     }
 
     if (scopePage.isVisible())  // Scope のページの地（ほかの欄と同じ形）
-    {
-        g.setColour (col::mod);
-        g.fillRoundedRectangle (scopeArea.toFloat(), 10.0f);
-        g.setColour (col::line);
-        g.drawRoundedRectangle (scopeArea.toFloat().reduced (0.5f), 10.0f, 1.0f);
-    }
+        UIParts::drawPanel (g, scopeArea.toFloat());
 
     for (int i = 0; i < df8::Engine::N; ++i)
     {

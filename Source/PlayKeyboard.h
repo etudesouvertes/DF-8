@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_audio_utils/juce_audio_utils.h>
+#include "Params.h"
 
 // 画面下の鍵盤。PC キーボードでも弾ける（並びは AD-6 と同じ）:
 //   下の段 Z S X D C V G B H N J M , L . ; /  上の段 Q 2 W 3 E R 5 T 6 Y 7 U I 9 O 0 P（1 オクターブ上）
@@ -9,7 +10,7 @@
 class PlayKeyboard final : public juce::MidiKeyboardComponent
 {
 public:
-    static constexpr int kMinOctave = 2, kMaxOctave = 8, kDefaultOctave = 5;  // 5 → Z = C4（ノート 60）
+    static constexpr int kMinOctave = pcKey::kMinOctave, kMaxOctave = pcKey::kMaxOctave, kDefaultOctave = pcKey::kDefaultOctave;
 
     explicit PlayKeyboard (juce::MidiKeyboardState& s) : MidiKeyboardComponent (s, horizontalKeyboard), notes (s)
     {

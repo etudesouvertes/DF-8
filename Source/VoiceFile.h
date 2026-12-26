@@ -195,17 +195,13 @@ inline bool readInfo (const juce::File& file, Info& info)
     return true;
 }
 
-// パラメーター 1 つの値を JSON の値に（選択式は表示名、オン/オフは true/false、整数は整数）
+// パラメーター 1 つの値を JSON の値に（選択式は表示名、つまみは数）
 // normalised = 0〜1 の値（今の値でなくてもよい）
 inline juce::var paramValueToVar (juce::RangedAudioParameter& p, float normalised)
 {
     const float v = p.convertFrom0to1 (normalised);
     if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (&p))
         return c->choices[juce::jlimit (0, c->choices.size() - 1, juce::roundToInt (v))];
-    if (dynamic_cast<juce::AudioParameterBool*> (&p) != nullptr)
-        return normalised >= 0.5f;
-    if (dynamic_cast<juce::AudioParameterInt*> (&p) != nullptr)
-        return juce::roundToInt (v);
     // つまみの刻み（1 など）の桁で書く（刻みがなければ小数 6 桁まで）
     const auto& range = p.getNormalisableRange();
     const int decimals = range.interval > 0.0f ? juce::jlimit (0, 6, (int) std::ceil (-std::log10 (range.interval) - 1.0e-6)) : 6;
@@ -227,13 +223,6 @@ inline bool varToNormalised (juce::RangedAudioParameter& p, const juce::var& v, 
         if (! juce::isPositiveAndBelow (index, c->choices.size()))
             return false;
         normalised = c->convertTo0to1 ((float) index);
-        return true;
-    }
-    if (dynamic_cast<juce::AudioParameterBool*> (&p) != nullptr)
-    {
-        if (! (v.isBool() || v.isInt() || v.isInt64() || v.isDouble()))
-            return false;
-        normalised = (bool) v ? 1.0f : 0.0f;
         return true;
     }
     if (! (v.isInt() || v.isInt64() || v.isDouble()))

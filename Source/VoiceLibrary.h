@@ -40,15 +40,36 @@ inline juce::String bankOf (const juce::File& file, const juce::File& root)
     return rel.containsChar ('/') ? rel.upToFirstOccurrenceOf ("/", false, false) : juce::String();
 }
 
+// バンクの一覧 = 音色のフォルダー直下のフォルダー（隠しフォルダーは除く）
+inline juce::StringArray listBanks (const juce::File& root)
+{
+    juce::StringArray banks;
+    if (root.isDirectory())
+        for (const auto& dir : root.findChildFiles (juce::File::findDirectories, false))
+            if (! dir.isHidden())
+                banks.add (dir.getFileName());
+    banks.sortNatural();
+    return banks;
+}
+
+// 音色ファイルに付いているタグのうち、known に無いもの（名前の順）
+inline juce::StringArray tagsNotIn (const juce::StringArray& known, const std::vector<Entry>& entries)
+{
+    juce::StringArray extra;
+    for (const auto& e : entries)
+        for (const auto& t : e.info.tags)
+            if (! known.contains (t))
+                extra.addIfNotAlreadyThere (t);
+    extra.sortNatural();
+    return extra;
+}
+
 inline Contents scan (const juce::File& root, const Limits& limits = {})
 {
     Contents c;
     if (! root.isDirectory())
         return c;
-    for (const auto& dir : root.findChildFiles (juce::File::findDirectories, false))
-        if (! dir.isHidden())
-            c.banks.add (dir.getFileName());
-    c.banks.sortNatural();
+    c.banks = listBanks (root);
 
     // 下の階層も読む。ただし深さ・音色の数・フォルダーの数に上限を付け、超えたら途中でやめる
     const auto pattern = juce::String ("*") + VoiceFile::kExtension;

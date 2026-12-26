@@ -1,5 +1,6 @@
 #pragma once
 #include "PluginProcessor.h"
+#include "UIParts.h"
 #include "LibraryView.h"
 #include "VoiceSaveDialog.h"
 #include "VoiceConfirmDialog.h"
@@ -75,14 +76,7 @@ public:
     PlayKeyboard& getKeyboard() { return keyboard; }    // 確認用ツール向け
     AboutDialog& getAboutDialog() { return aboutDialog; }  // 確認用ツール向け
     // クリックした部品がキー入力を受けないとき、JUCE がほかの部品（つまみの値の欄など）を探して渡さないように
-    std::unique_ptr<juce::ComponentTraverser> createKeyboardFocusTraverser() override
-    {
-        struct NoDefault final : juce::KeyboardFocusTraverser
-        {
-            juce::Component* getDefaultComponent (juce::Component*) override { return nullptr; }
-        };
-        return std::make_unique<NoDefault>();
-    }
+    std::unique_ptr<juce::ComponentTraverser> createKeyboardFocusTraverser() override { return UIParts::makeNoDefaultTraverser(); }
     void saveVoice();     // 上書き保存。ファイルがない・Factory の音色なら Save As
     void saveVoiceAs();
     void openVoiceFile(); // ファイルを選ぶ画面
@@ -141,12 +135,15 @@ private:
     static constexpr int kFlowH = 72, kCompactRow = 91;  // FX のページ: つながりの帯と、つまみの段の高さ
     void updateEffectDimming();  // 切ったエフェクトのつまみ、Sync 中の Time を薄く
     void closePagesExcept (juce::Component* keep);
+    void showPage (juce::Component& page, juce::TextButton& button, std::atomic<bool>& flag, bool shown);  // どのページにも共通の部分
     bool pageCoversTop() const { return library.isVisible() || arpPage.isVisible() || fxFlow.isVisible() || touchMeter.isVisible(); }
 
     void timerCallback() override;
     void setStatus (const juce::String& text);
     void confirmDiscard (const juce::String& saveText, const juce::String& discardText,
                          std::function<void()> action, std::function<void()> cancelled = {});
+    bool canOverwriteVoice() const;  // 今の音色を、開いているファイルに上書きできるか
+    bool overwriteVoice();
     void saveThen (std::function<void()> action, std::function<void()> cancelled);
     void chooseLibraryVoice (const juce::File& file);
     void loadLibraryVoice (const juce::File& file);
@@ -159,6 +156,8 @@ private:
     float uiScale = 1.0f, savedScale = -1.0f;
     bool settingSize = false;
     int scaleSaveTicks = 0;
+    bool scaleChanged() const { return std::abs (uiScale - savedScale) > 0.0005f; }
+    void rememberScale();  // 拡大率を settings.json に覚える
     juce::ComboBox scaleBox;
     std::vector<Section> sections;
     std::vector<std::unique_ptr<Control>> controls;

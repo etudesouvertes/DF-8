@@ -3,6 +3,7 @@
 #include "PluginProcessor.h"
 #include "UIColours.h"
 #include "UIFont.h"
+#include "UIParts.h"
 #include "ParamHelp.h"
 #include <set>
 
@@ -284,11 +285,7 @@ public:
         }
         for (auto [s, index] : { std::pair<juce::Slider*, int> { &lengthSlider, pid::arpLen }, { &swingSlider, pid::arpSwing }, { &tempoSlider, pid::arpBpm } })
         {
-            s->setSliderStyle (juce::Slider::RotaryVerticalDrag);
-            s->setRotaryParameters (juce::MathConstants<float>::pi * 1.25f, juce::MathConstants<float>::pi * 2.75f, true);
-            s->setTextBoxStyle (juce::Slider::TextBoxBelow, false, 70, 16);
-            s->setMouseDragSensitivity (180);
-            s->setVelocityModeParameters (0.6, 1, 0.08, true, juce::ModifierKeys::shiftModifier);
+            UIParts::styleKnob (*s);
             s->setWantsKeyboardFocus (false);
             addAndMakeVisible (*s);
             sliderAtts.push_back (std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, defs[(size_t) index].id, *s));
@@ -314,16 +311,8 @@ public:
         repaint();
     }
 
-    // ボタンやメニューをクリックしても、キー入力は鍵盤（PC キーボードで弾く）に残す。
-    // JUCE は、クリックした部品がキー入力を受けないと、このページの中で受けられる部品（つまみの値の欄）を探して渡すため
-    std::unique_ptr<juce::ComponentTraverser> createKeyboardFocusTraverser() override
-    {
-        struct NoDefault final : juce::KeyboardFocusTraverser
-        {
-            juce::Component* getDefaultComponent (juce::Component*) override { return nullptr; }
-        };
-        return std::make_unique<NoDefault>();
-    }
+    // ボタンやメニューをクリックしても、キー入力は鍵盤に残す
+    std::unique_ptr<juce::ComponentTraverser> createKeyboardFocusTraverser() override { return UIParts::makeNoDefaultTraverser(); }
 
     ArpStepGrid& getGrid() { return grid; }  // 確認用ツール向け
     juce::Button& getOnButton() { return onButton; }
@@ -337,11 +326,7 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        const auto b = getLocalBounds().toFloat();
-        g.setColour (col::mod);
-        g.fillRoundedRectangle (b, 10.0f);
-        g.setColour (col::line);
-        g.drawRoundedRectangle (b.reduced (0.5f), 10.0f, 1.0f);
+        UIParts::drawPanel (g, getLocalBounds().toFloat());
         g.setColour (col::mute);
         g.setFont (uiFont (12.0f, juce::Font::bold));
         g.drawText ("ARPEGGIATOR", 10, 6, 200, 14, juce::Justification::centredLeft);

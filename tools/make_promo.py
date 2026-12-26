@@ -46,23 +46,27 @@ Fm9 = [41, 48, 51, 55, 56]
 Bb6 = [46, 53, 55, 58, 62]
 
 
+def note(ev, t, n, dur, vel=0.8):
+    ev.append((t, "on %.4f %d %.2f" % (t, n, vel)))
+    ev.append((t + dur, "off %.4f %d" % (t + dur, n)))
+
+
 def phrase(kind, t0, ev):
     b = BEAT
 
-    def note(t, n, dur, vel=0.8):
-        ev.append((t0 + t, "on %.4f %d %.2f" % (t0 + t, n, vel)))
-        ev.append((t0 + t + dur, "off %.4f %d" % (t0 + t + dur, n)))
+    def put(t, n, dur, vel=0.8):
+        note(ev, t0 + t, n, dur, vel)
 
     def chord(t, ns, dur, vel=0.7):
         for i, n in enumerate(ns):
-            note(t + i * 0.008, n, dur, vel)
+            put(t + i * 0.008, n, dur, vel)
 
     if kind in ("lead", "lead2", "lead3"):
         mel = {"lead": [(0, 1, 72), (1, .5, 75), (1.5, .5, 77), (2, 1.5, 79), (3.5, .5, 77), (4, .75, 75), (4.75, .25, 74), (5, 1.5, 72)],
                "lead2": [(0, .5, 67), (.5, .5, 70), (1, 1, 72), (2, .5, 75), (2.5, .5, 72), (3, 1, 70), (4, 2.5, 67)],
                "lead3": [(0, 1.5, 63), (1.5, .5, 65), (2, 1, 67), (3, .5, 70), (3.5, .5, 67), (4, 2.5, 65)]}[kind]
         for st, ln, n in mel:
-            note(st * b, n, ln * b * 0.98 + 0.02, 0.85)  # 少し重ねてレガート
+            put(st * b, n, ln * b * 0.98 + 0.02, 0.85)  # 少し重ねてレガート
     elif kind == "stabs":
         for st, ln, c in [(0, .4, Cm9), (.75, .4, Cm9), (1.5, .4, Cm9), (2.5, 1.2, Abmaj7), (4, .4, Bb6), (4.75, .4, Bb6), (5.5, 1.0, Cm9)]:
             chord(st * b, [n + 12 for n in c[1:]], ln * b, 0.85)
@@ -73,15 +77,15 @@ def phrase(kind, t0, ev):
     elif kind == "bass":
         riff = [36, 36, 48, 36, 39, 36, 46, 48, 36, 36, 48, 36, 43, 41, 39, 34]
         for i, n in enumerate(riff[:13]):
-            note(i * 0.5 * b, n, 0.42 * b, 0.95 if i % 4 == 0 else 0.75)
+            put(i * 0.5 * b, n, 0.42 * b, 0.95 if i % 4 == 0 else 0.75)
     elif kind == "fx":
-        note(0, 60, 1.6, 0.8)
-        note(1.9, 67, 1.6, 0.8)
+        put(0, 60, 1.6, 0.8)
+        put(1.9, 67, 1.6, 0.8)
     elif kind in ("arp", "arp2"):
         seq = [60, 63, 67, 72, 75, 72, 67, 63, 56, 60, 63, 68, 72, 68] if kind == "arp" else [72, 79, 75, 84, 77, 72, 79, 87]
         step = 0.5 if kind == "arp" else 0.75
         for i, n in enumerate(seq):
-            note(i * step * b, n, step * b * 0.9, 0.6 + 0.3 * ((i * 7) % 5) / 4)
+            put(i * step * b, n, step * b * 0.9, 0.6 + 0.3 * ((i * 7) % 5) / 4)
     elif kind == "comp":
         for st, ln, c in [(0, 1.4, Cm9), (1.5, .4, Cm9), (2, 1.4, Abmaj7), (3.5, .4, Abmaj7), (4, 2.5, Fm9)]:
             chord(st * b, [n + 12 for n in c], ln * b, 0.75)
@@ -106,11 +110,6 @@ def build(steps, t, ev, play):
         play(t, i)
         t += BAR2
     return t
-
-
-def note(ev, t, n, dur, vel=0.8):
-    ev.append((t, "on %.4f %d %.2f" % (t, n, vel)))
-    ev.append((t + dur, "off %.4f %d" % (t + dur, n)))
 
 
 def card(ev, t, big, small):

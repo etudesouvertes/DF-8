@@ -3,6 +3,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "UIColours.h"
 #include "UIFont.h"
+#include "UIParts.h"
 #include "VoiceLibrary.h"
 #include "LibraryOrganizer.h"
 #include "AppSettings.h"
@@ -47,10 +48,7 @@ public:
         table.getViewport()->setScrollBarsShown (true, false);  // 列は幅に合わせるので横のスクロールバーは出さない
         addAndMakeVisible (table);
 
-        searchBox.setColour (juce::TextEditor::backgroundColourId, juce::Colours::white);
-        searchBox.setColour (juce::TextEditor::textColourId, UIColours::text);
-        searchBox.setColour (juce::TextEditor::outlineColourId, UIColours::panelEdge);
-        searchBox.setFont (uiFont (13.0f));
+        UIParts::styleEditor (searchBox);
         searchBox.onTextChange = [this] { filter.text = searchBox.getText(); applyFilter(); };
         searchBox.onEscapeKey = [this] { searchBox.setText ({}); unfocusAllComponents(); };
         searchBox.onReturnKey = [this] { unfocusAllComponents(); };
@@ -66,8 +64,7 @@ public:
         for (auto* b : { &clearButton, &openFolderButton, &rescanButton, &changeFolderButton, &organizeButton,
                          &confirmSave, &confirmDiscard, &confirmCancel })
         {
-            b->setColour (juce::TextButton::buttonColourId, UIColours::background);
-            b->setWantsKeyboardFocus (false);
+            UIParts::styleButton (*b);
         }
         for (auto* b : { &clearButton, &openFolderButton, &rescanButton, &changeFolderButton, &organizeButton })
             addAndMakeVisible (*b);
@@ -279,12 +276,7 @@ public:
     {
         using namespace UIColours;
         for (auto r : { bankPanel, listPanel, filterPanel })
-        {
-            g.setColour (panel);
-            g.fillRoundedRectangle (r.toFloat(), 10.0f);
-            g.setColour (panelEdge);
-            g.drawRoundedRectangle (r.toFloat().reduced (0.5f), 10.0f, 1.0f);
-        }
+            UIParts::drawPanel (g, r.toFloat());
         g.setColour (textDim);
         g.setFont (uiFont (12.0f, juce::Font::bold));
         g.drawText ("BANK", bankPanel.withTrimmedLeft (10).removeFromTop (26), juce::Justification::centredLeft);
@@ -489,11 +481,7 @@ private:
         juce::String text;
         void paint (juce::Graphics& g) override
         {
-            using namespace UIColours;
-            g.setColour (panel);
-            g.fillRoundedRectangle (getLocalBounds().toFloat(), 6.0f);
-            g.setColour (accent);
-            g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 6.0f, 1.0f);
+            UIParts::drawPanel (g, getLocalBounds().toFloat(), 6.0f, UIColours::accent);
             g.setColour (UIColours::text);
             g.setFont (sentenceFont (13.0f));
             g.drawText (text, getLocalBounds().reduced (12, 0).removeFromTop (28), juce::Justification::centredLeft);
@@ -531,15 +519,8 @@ private:
 
     std::unique_ptr<juce::TextButton> makeToggle (const juce::String& name, std::function<void()> onClick, juce::Component* parent = nullptr)
     {
-        auto b = std::make_unique<juce::TextButton> (name);
-        b->setClickingTogglesState (true);
-        b->setWantsKeyboardFocus (false);
-        b->setColour (juce::TextButton::buttonColourId, UIColours::background);
-        b->setColour (juce::TextButton::buttonOnColourId, UIColours::accent);
-        b->setColour (juce::TextButton::textColourOffId, UIColours::text);
-        b->setColour (juce::TextButton::textColourOnId, juce::Colours::white);
+        auto b = UIParts::makeToggle (name, parent != nullptr ? *parent : static_cast<juce::Component&> (*this));
         b->onClick = std::move (onClick);
-        (parent != nullptr ? *parent : static_cast<juce::Component&> (*this)).addAndMakeVisible (*b);
         return b;
     }
 
@@ -547,13 +528,7 @@ private:
     void rebuildTagButtons()
     {
         auto names = VoiceFile::tagCandidates();
-        juce::StringArray extra;
-        for (const auto& e : contents.entries)
-            for (const auto& t : e.info.tags)
-                if (! names.contains (t))
-                    extra.addIfNotAlreadyThere (t);
-        extra.sortNatural();
-        names.addArray (extra);
+        names.addArray (VoiceLibrary::tagsNotIn (names, contents.entries));
         if (tagButtons.size() == (size_t) names.size())
         {
             bool same = true;

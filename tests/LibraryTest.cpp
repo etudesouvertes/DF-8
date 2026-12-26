@@ -409,21 +409,45 @@ void stateTest (const juce::File& root)
         b.setStateInformation (mb.getData(), (int) mb.getSize());
     }
 
-    // 1.0.0 のプロジェクト: 同梱の音色が増えてプログラムの番号がずれても、名前で合わせ直す
+    // DAW のプログラムの番号: 同梱の音色が増えても、選んだプログラムを指し続ける
     {
+        const juce::StringArray added { "DF Deep Gong", "DF Glass Pad", "DF Pure Bell", "DF Round Sub", "DF Sine FM EP" };  // 1.0.0 のあとに足した音色
         DF8Processor c, d;
-        int bass = 0;
-        for (int i = 0; i < c.getNumPrograms(); ++i)
-            if (c.getProgramName (i) == "Bass: DF Ladder Bass")
-                bass = i;
+        // number = 保存する番号（-1 ならそのまま）。old = 1.0.0 の状態（ファイル名が無い）
+        auto reopen = [&] (int number, bool old)
+        {
+            juce::MemoryBlock now, changed;
+            c.getStateInformation (now);
+            auto xml = juce::AudioProcessor::getXmlFromBinary (now.getData(), (int) now.getSize());
+            if (number >= 0) xml->setAttribute ("factoryProgram", number);
+            if (old) xml->removeAttribute ("factoryProgramFile");
+            juce::AudioProcessor::copyXmlToBinary (*xml, changed);
+            d.setStateInformation (changed.getData(), (int) changed.getSize());
+            return d.getCurrentProgram();
+        };
+        int before = 0, wrong = 0, bass = 0;
+        for (int i = 1; i < c.getNumPrograms(); ++i)
+        {
+            const auto name = c.getProgramName (i).fromFirstOccurrenceOf (": ", false, false);
+            if (name == "DF Ladder Bass") bass = i;
+            if (added.contains (name)) { ++before; continue; }
+            if (i % 9 == 0 || i == c.getNumPrograms() - 1)
+                wrong += reopen (i - before, true) == i ? 0 : 1;
+        }
+        check ("A 1.0.0 project shows the program that was chosen, whatever its voice is called", before == added.size() && wrong == 0 && reopen (0, true) == 0,
+               juce::String (wrong) + " wrong");
+
         c.setCurrentProgram (bass);
-        juce::MemoryBlock now, old;
-        c.getStateInformation (now);
-        auto xml = juce::AudioProcessor::getXmlFromBinary (now.getData(), (int) now.getSize());
-        xml->setAttribute ("factoryProgram", bass - 3);
-        juce::AudioProcessor::copyXmlToBinary (*xml, old);
-        d.setStateInformation (old.getData(), (int) old.getSize());
-        check ("An older project shows the right program after voices were added", bass > 3 && d.getCurrentProgram() == bass, d.getProgramName (d.getCurrentProgram()));
+        juce::String message;
+        const auto bell = root.getChildFile ("DF Pure Bell.df8");
+        for (const auto& item : FactoryVoices::embedded())
+            if (item.fileName == bell.getFileName())
+                bell.replaceWithData (item.data, (size_t) item.size);
+        const bool loaded = c.loadVoice (bell, message);
+        bell.deleteFile();
+        check ("The chosen program stays after another voice was loaded from the Library", loaded && reopen (-1, false) == bass && d.getVoiceInfo().name == "DF Pure Bell",
+               message + " " + d.getProgramName (d.getCurrentProgram()));
+        check ("The chosen program is found by its file when the numbers have moved", reopen (bass + 7, false) == bass, d.getProgramName (d.getCurrentProgram()));
     }
 
     // フィルターの Bypass: 音色にもプロジェクトにも残らず、音色を替えると戻る
@@ -1076,7 +1100,33 @@ void editorTest (const juce::File& root)
 }
 } // namespace
 
-// アルペジエーターを切ったあと、鍵盤でじかに弾けるか（本物の processBlock で鳴らす）
+// 本物の processBlock で鳴らして、音の大きさ（左の実効値）を測る
+struct LevelMeter
+{
+    explicit LevelMeter (DF8Processor& proc) : p (proc) { p.prepareToPlay (48000.0, 256); }
+
+    void send (const juce::MidiMessage& m) { pending.addEvent (m, 0); }
+    double render (int samples)
+    {
+        double sumSq = 0.0;
+        long counted = 0;
+        for (int done = 0; done < samples; done += 256)
+        {
+            buf.clear();
+            juce::MidiBuffer m;
+            m.swapWith (pending);
+            p.processBlock (buf, m);
+            for (int i = 0; i < 256; ++i) { sumSq += buf.getSample (0, i) * buf.getSample (0, i); ++counted; }
+        }
+        return std::sqrt (sumSq / (double) juce::jmax (1L, counted));
+    }
+
+    DF8Processor& p;
+    juce::AudioBuffer<float> buf { 2, 256 };
+    juce::MidiBuffer pending;
+};
+
+// アルペジエーターを切ったあと、鍵盤でじかに弾けるか
 void arpOffTest()
 {
     std::cout << "\n== Arpeggiator on / off ==\n";
@@ -1106,41 +1156,21 @@ void arpOffTest()
     for (const auto& sc : scenarios)
     {
         DF8Processor p;
-        p.prepareToPlay (48000.0, 256);
-        juce::AudioBuffer<float> buf (2, 256);
-        juce::MidiBuffer pending;
-        double sumSq = 0.0;
-        long counted = 0;
-        auto render = [&] (int samples)
-        {
-            for (int done = 0; done < samples; done += 256)
-            {
-                buf.clear();
-                juce::MidiBuffer m;
-                m.swapWith (pending);
-                p.processBlock (buf, m);
-                for (int i = 0; i < 256; ++i) { sumSq += buf.getSample (0, i) * buf.getSample (0, i); ++counted; }
-            }
-        };
-        auto send = [&] (juce::MidiMessage msg) { pending.addEvent (msg, 0); };
+        LevelMeter meter (p);
+        auto render = [&] (int samples) { meter.render (samples); };
+        auto send = [&] (const juce::MidiMessage& msg) { meter.send (msg); };
         p.initVoice();  // 残響・ディレイなし
         turn (p, "aa", 0.001f);
         turn (p, "ar", 0.01f);
         turn (p, "arpOn", 1);
         sc.run (p, render, send);
         render (24000);  // 鳴り終わるまで
-        sumSq = 0.0; counted = 0;
-        render (4096);
-        const double silence = std::sqrt (sumSq / (double) juce::jmax (1L, counted));
+        const double silence = meter.render (4096);
         send (press (72));
-        sumSq = 0.0; counted = 0;
-        render (12000);
-        const double rms = std::sqrt (sumSq / (double) juce::jmax (1L, counted));
+        const double rms = meter.render (12000);
         send (release (72));
         render (12000);
-        sumSq = 0.0; counted = 0;
-        render (4096);
-        const double after = std::sqrt (sumSq / (double) juce::jmax (1L, counted));
+        const double after = meter.render (4096);
         check (juce::String ("Arp off (") + sc.name + "): silent before, a key sounds, silent after",
                silence < 0.001 && rms > 0.01 && after < 0.001,
                "before " + juce::String (silence, 5) + ", key " + juce::String (rms, 4) + ", after " + juce::String (after, 5));
@@ -1152,25 +1182,12 @@ void arpOffWithEditorTest()
 {
     std::cout << "\n== Arpeggiator on / off from the screen ==\n";
     DF8Processor p;
-    p.prepareToPlay (48000.0, 256);
+    LevelMeter meter (p);
     std::unique_ptr<juce::AudioProcessorEditor> editor { p.createEditorAndMakeActive() };
     auto& ed = dynamic_cast<DF8Editor&> (*editor);
     ed.setArpShown (true);
-    juce::AudioBuffer<float> buf (2, 256);
-    double sumSq = 0.0;
-    long counted = 0;
-    auto render = [&] (int samples)
-    {
-        for (int done = 0; done < samples; done += 256)
-        {
-            buf.clear();
-            juce::MidiBuffer m;
-            p.processBlock (buf, m);
-            for (int i = 0; i < 256; ++i) { sumSq += buf.getSample (0, i) * buf.getSample (0, i); ++counted; }
-        }
-    };
-    auto rmsOf = [&] (int samples) { sumSq = 0.0; counted = 0; render (samples); return std::sqrt (sumSq / (double) juce::jmax (1L, counted)); };
-    auto click = [&] (int note, int holdSamples) { p.keyboardState.noteOn (1, note, 0.8f); const double r = rmsOf (holdSamples); p.keyboardState.noteOff (1, note, 0.0f); return r; };
+    auto render = [&] (int samples) { return meter.render (samples); };
+    auto click = [&] (int note, int holdSamples) { p.keyboardState.noteOn (1, note, 0.8f); const double r = render (holdSamples); p.keyboardState.noteOff (1, note, 0.0f); return r; };
     auto& onButton = ed.getArpPage().getOnButton();
 
     const double before = click (60, 12000);

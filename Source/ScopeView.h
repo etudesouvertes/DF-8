@@ -30,7 +30,6 @@ public:
     std::function<void (int)> onChange;  // クリックで選んだとき（0 = 2D、1 = 3D）
 
     void setSelected (int i) { if (i != selected) { selected = i; repaint(); } }
-    int getSelected() const { return selected; }
 
     void paint (juce::Graphics& g) override
     {
@@ -161,11 +160,10 @@ public:
         specBounds = r;
     }
 
-    // 2D / 3D（Scope ページだけ）。onViewChanged はボタンで切り替えたとき
     // 基準ピッチ（A4 の周波数）: ピークに出す音名をこれに合わせる
     void setTuning (double hz) { tuning = hz; }
-    double tuning = 440.0;
 
+    // 2D / 3D（Scope ページだけ）。onViewChanged はボタンで切り替えたとき
     void setView3D (bool on)
     {
         view3D = on && ! compact;
@@ -232,8 +230,11 @@ private:
     static constexpr int kStaleTicks = 2 * kRefreshHz;                     // 新しい音が来なくなってから計算を続ける回数
     static constexpr float kSilence = 1.0e-6f;                             // これ未満は無音（-120 dB）
 
+    static constexpr float kMinFreq = 20.0f;                               // スペクトルの左端（右端は maxFreq）
+
     const AudioTap& tap;
     const bool compact;
+    double tuning = 440.0;
     juce::ComboBox spanBox;
     juce::Label spanLabel;
     juce::ToggleButton normalizeButton { "Normalize" }, freezeButton { "Freeze" };
@@ -484,20 +485,29 @@ private:
 
     float freqToX (float f, juce::Rectangle<float> plot) const
     {
-        const float lo = 20.0f, hi = maxFreq();
+        const float lo = kMinFreq, hi = maxFreq();
         return plot.getX() + plot.getWidth() * std::log (f / lo) / std::log (hi / lo);
     }
 
     float xToFreq (float x, juce::Rectangle<float> plot) const
     {
-        const float lo = 20.0f, hi = maxFreq();
+        const float lo = kMinFreq, hi = maxFreq();
         return lo * std::pow (hi / lo, (x - plot.getX()) / plot.getWidth());
     }
 
     float maxFreq() const { return (float) juce::jmin (20000.0, sampleRate * 0.5); }
-    float dbToY (float db, juce::Rectangle<float> plot) const
+    static float dbToY (float db, juce::Rectangle<float> plot)
     {
         return juce::jmap (juce::jlimit (kDbFloor, kDbTop, db), kDbTop, kDbFloor, plot.getY(), plot.getBottom());
+    }
+
+    // 周波数の目盛り: 見えている範囲の目盛りごとに draw (横の位置, 文字)
+    template <typename Draw>
+    void forEachFreqTick (juce::Rectangle<float> plot, Draw draw) const
+    {
+        for (float f : { 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f, 20000.0f })
+            if (f <= maxFreq())
+                draw (freqToX (f, plot), f >= 1000.0f ? juce::String ((int) (f / 1000.0f)) + "k" : juce::String ((int) f));
     }
 
     juce::Rectangle<float> specPlot() const
@@ -528,17 +538,13 @@ private:
             g.setColour (textDim);
             g.drawText (juce::String ((int) db), juce::Rectangle<float> (plot.getX() - 40.0f, y - 7.0f, 36.0f, 14.0f), juce::Justification::centredRight);
         }
-        for (float f : { 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f, 20000.0f })
+        forEachFreqTick (plot, [&] (float x, const juce::String& label)
         {
-            if (f > maxFreq())
-                continue;
-            const float x = freqToX (f, plot);
             g.setColour (track.withAlpha (0.6f));
             g.drawVerticalLine ((int) x, plot.getY(), plot.getBottom());
             g.setColour (textDim);
-            const auto label = f >= 1000.0f ? juce::String ((int) (f / 1000.0f)) + "k" : juce::String ((int) f);
             g.drawText (label, juce::Rectangle<float> (x - 20.0f, plot.getBottom() + 4.0f, 40.0f, 14.0f), juce::Justification::centred);
-        }
+        });
 
         // 1ピクセルの範囲に複数のビンがあれば最大値、なければ隣のビンと直線でつなぐ
         juce::Path line;
@@ -637,7 +643,7 @@ private:
                 w[(size_t) k] = juce::jmap (pos - (float) i, wave[(size_t) i], wave[(size_t) i + 1]);
             }
         // スペクトル: 対数の周波数で kHistPoints 点。その幅に入るビンの最大値
-        const float lo = 20.0f, hi = maxFreq(), binHz = (float) sampleRate / (float) kFftSize;
+        const float lo = kMinFreq, hi = maxFreq(), binHz = (float) sampleRate / (float) kFftSize;
         for (int k = 0; k < kHistPoints; ++k)
         {
             const float fa = lo * std::pow (hi / lo, ((float) k - 0.5f) / (float) (kHistPoints - 1));
@@ -734,10 +740,6 @@ private:
         g.fillRoundedRectangle (r, 6.0f);
         const auto plot = juce::Rectangle<float> (r.getX() + 12.0f, r.getY() + 30.0f, r.getWidth() - 24.0f, r.getHeight() - 52.0f);
         const auto d = depthFor (plot, 0.5f);
-        auto toY = [] (float db, juce::Rectangle<float> f)
-        {
-            return juce::jmap (juce::jlimit (kDbFloor, kDbTop, db), kDbFloor, kDbTop, f.getBottom(), f.getY());
-        };
         const auto back = d.front.translated (d.dx * (kHistFrames - 1), d.dy * (kHistFrames - 1));
         g.setColour (track.withAlpha (0.7f));
         g.drawLine ({ d.front.getX(), d.front.getBottom(), back.getX(), back.getBottom() }, 1.0f);
@@ -746,27 +748,23 @@ private:
         {
             const float age = (float) i / (float) (kHistFrames - 1);
             drawSlice (g, specHist[(size_t) i], d.front.translated (d.dx * (float) i, d.dy * (float) i), modulator,
-                       i == 0 ? 1.0f : 0.15f + 0.6f * (1.0f - age), i == 0 ? 1.6f : 1.0f, toY);
+                       i == 0 ? 1.0f : 0.15f + 0.6f * (1.0f - age), i == 0 ? 1.6f : 1.0f, dbToY);
         }
         // 手前の枠の下に周波数の目盛り
         g.setFont (uiFont (10.0f));
-        const float lo = 20.0f, hi = maxFreq();
-        for (float f : { 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f, 20000.0f })
+        forEachFreqTick (d.front, [&] (float x, const juce::String& label)
         {
-            if (f > hi) continue;
-            const float x = d.front.getX() + d.front.getWidth() * std::log (f / lo) / std::log (hi / lo);
             g.setColour (track);
             g.drawVerticalLine ((int) x, d.front.getBottom(), d.front.getBottom() + 4.0f);
             g.setColour (textDim);
-            const auto label = f >= 1000.0f ? juce::String ((int) (f / 1000.0f)) + "k" : juce::String ((int) f);
             g.drawText (label, juce::Rectangle<float> (x - 20.0f, d.front.getBottom() + 5.0f, 40.0f, 14.0f), juce::Justification::centred);
-        }
+        });
         g.setFont (uiFont (12.0f));
         auto head = r.reduced (12.0f, 4.0f).removeFromTop (20.0f);
         g.setColour (text);
         g.drawText ("SPECTRUM 3D", head, juce::Justification::centredLeft);
         g.setColour (textDim);
-        g.drawText ("0 to -96 dB, 20 Hz to " + juce::String (hi / 1000.0f, 0) + " kHz", head, juce::Justification::centredRight);
+        g.drawText ("0 to -96 dB, 20 Hz to " + juce::String (maxFreq() / 1000.0f, 0) + " kHz", head, juce::Justification::centredRight);
     }
 
     void setHover (juce::Point<int> p)
