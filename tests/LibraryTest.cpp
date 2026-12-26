@@ -426,6 +426,24 @@ void stateTest (const juce::File& root)
         check ("An older project shows the right program after voices were added", bass > 3 && d.getCurrentProgram() == bass, d.getProgramName (d.getCurrentProgram()));
     }
 
+    // フィルターの Bypass: 音色にもプロジェクトにも残らず、音色を替えると戻る
+    {
+        DF8Processor c;
+        juce::MemoryBlock off, on;
+        c.getStateInformation (off);
+        c.filterBypass = true;
+        c.getStateInformation (on);
+        bool resets = off == on && ! c.isVoiceModified() && ! c.canUndo();
+        auto cleared = [&c] { return ! c.filterBypass.exchange (true); };
+        c.initVoice();                                              resets = resets && cleared();
+        c.randomise();                                              resets = resets && cleared();
+        c.setCurrentProgram (5);                                    resets = resets && cleared();
+        c.setStateInformation (on.getData(), (int) on.getSize());   resets = resets && cleared();
+        { std::unique_ptr<juce::AudioProcessorEditor> ed (c.createEditor()); c.editorBeingDeleted (ed.get()); }
+        resets = resets && cleared();
+        check ("Filter bypass is not saved, and ends with a new voice, a project or a closed window", resets);
+    }
+
     // ライブラリーより前の状態（"program" だけ）と、旧仮称 Aether-8 の状態
     for (const char* tag : { "DF8", "AETHER" })
     {
@@ -1048,6 +1066,10 @@ void editorTest (const juce::File& root)
     setValue (p, "o2k", 0);
     ed.refreshForTool();
     shot (ed, "synth_fixed_b");
+    p.filterBypass = true;
+    ed.refreshForTool();
+    shot (ed, "synth_bypass");
+    p.filterBypass = false;
 
     p.editorBeingDeleted (editor.get());
     editor.reset();

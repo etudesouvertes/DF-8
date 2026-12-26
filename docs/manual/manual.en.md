@@ -193,6 +193,12 @@ Multiplies OSC A by OSC B. You hear the sum and difference of the two frequencie
 
 **SEM out** and **Morph** work when **Model** is SEM or SEM>Ladder.
 
+**Bypass** at the top right lets you listen without the filter for a moment. Click it again to return. It is only for checking what the filter does, and is not saved with the voice.
+
+- While the filter is bypassed, the button is red and the knobs that do nothing are dimmed. **Drive** still works.
+- It switches itself off when you open another voice or a project, and when you close the DF-8 window.
+- Offline rendering in your DAW always goes through the filter.
+
 ### FILTER ENV, AMP ENV
 
 How brightness (FILTER ENV) and volume (AMP ENV) move after you press a key.

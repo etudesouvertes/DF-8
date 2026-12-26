@@ -124,6 +124,7 @@ public:
         dInG = rvInG = 1.0f;
         rvOn = true;   // the reverb was just cleared: the first block starts it without a fade-in, as before
         hpW = shape (fdHpf.w);
+        byW = shape (fdByp.w);
         wheel.jump (wheel.t);
         mixG.jump (mixGain());
         updateDelayTime();
@@ -132,6 +133,9 @@ public:
 
     void setBend (float b) { bend = b; }
     void setTempo (float bpm) { tempo = bpm > 1.0f ? bpm : 120.0f; }  // ディレイの Sync に使う（DAW か Tempo のつまみ）
+    // Hear the sound without the filter (cutoff, resonance and high-pass), to check what the filter does. Not a part of the voice.
+    // Drive stays, so the level stays close. The filter keeps running underneath: switching back is smooth
+    void setFilterBypass (bool b) { bypassFilter = b; }
     void setModWheel (float m) { wheel.t = m; }
 
     // Aftertouch (0..1): of the channel, and of one key. The harder of the two counts for each voice.
@@ -306,7 +310,7 @@ public:
     bool isSettled() const
     {
         if (nMoving > 0 || mixG.v != mixG.t) return false;
-        for (auto* f : { &fdDrv, &fdEq, &fdPha, &fdCho, &fdDly, &fdRev, &fdHpf }) if (f->w != f->target || f->flush) return false;
+        for (auto* f : { &fdDrv, &fdEq, &fdPha, &fdCho, &fdDly, &fdRev, &fdHpf, &fdByp }) if (f->w != f->target || f->flush) return false;
         for (int i = 0; i < pid::arpOn; ++i)
             if (i != pid::fxCho && q[i] != p[i]) return false;   // fxCho: also off while the chorus mode is Off
         return true;
@@ -346,6 +350,7 @@ public:
                     const float st = f == &fdDly || f == &fdRev ? fadeLong : fadeShort;
                     f->w = f->target > f->w ? std::min (f->target, f->w + st) : std::max (f->target, f->w - st);
                     if (f == &fdHpf) hpW = shape (f->w);
+                    if (f == &fdByp) byW = shape (f->w);
                 }
             if (dInG < 1.0f) dInG = std::min (1.0f, dInG + fadeLong);
             if (rvInG < 1.0f) rvInG = std::min (1.0f, rvInG + fadeLong);
@@ -914,6 +919,8 @@ private:
     struct Fade { float w = 1.0f, target = 1.0f; bool flush = false; };  // flush: fade out, start again from silence (panic)
     Fade fdDrv, fdEq, fdPha, fdCho, fdDly, fdRev;
     Fade fdHpf;           // the high-pass in the voices: off, or on
+    Fade fdByp;           // the filter bypass
+    bool bypassFilter = false;
 
     // Empties what the sound passes through after the voices, except the long lines of the delay and the reverb
     void clearPath()
@@ -929,7 +936,8 @@ private:
     }
 
     float hpW = 0.0f;     // shape (fdHpf.w)
-    std::array<Fade*, 7> fades() { return { &fdDrv, &fdEq, &fdPha, &fdCho, &fdDly, &fdRev, &fdHpf }; }
+    float byW = 0.0f;     // shape (fdByp.w)
+    std::array<Fade*, 8> fades() { return { &fdDrv, &fdEq, &fdPha, &fdCho, &fdDly, &fdRev, &fdHpf, &fdByp }; }
     float dInG = 1.0f, rvInG = 1.0f;  // input fade-in of the delay / reverb when they start from silence
 
     static float shape (float w) { return w * w * (3.0f - 2.0f * w); }  // S-curve: no corner where a fade starts or ends
@@ -1094,6 +1102,8 @@ private:
         stage (fdCho, pid::fxCho, p[pid::fxCho] > 0.5f && p[pid::cho] > 0.5f, pid::cho);
         stage (fdDly, pid::fxDly, p[pid::fxDly] > 0.5f, pid::dmd);
         stage (fdRev, pid::fxRev, p[pid::fxRev] > 0.5f, pid::rvt);
+
+        fdByp.target = bypassFilter ? 1.0f : 0.0f;
 
         // the high-pass fades in and out as well; while it is off, its state stays empty for the next time
         fdHpf.target = q[pid::hpf] > 20.5f ? 1.0f : 0.0f;
@@ -1513,6 +1523,8 @@ private:
         const float nz = x.nz;
         float in = (o1 * q[pid::o1l] + o2 * q[pid::o2l] + o3 * q[pid::o3l] + o1 * o2 * q[pid::ring] + sb * q[pid::sub] + nz * q[pid::noise]) * 0.55f * x.dg + nz * 1e-6f;
 
+        const float dry = in;
+
         if (hpW > 0.0f)
         {
             // 2-pole TPT state-variable high-pass, Q 0.707
@@ -1532,6 +1544,7 @@ private:
         if (ft < 2) y = ladder (x, in, g, ft);
         else if (ft == 2) y = th (sem (x, in, g));
         else y = ladder (x, sem (x, in, g), g, 0);
+        if (byW > 0.0f) y += (th (dry) - y) * byW;
         y = y * x.ae * x.va.v * x.trem.v;
         return x.dying ? y * shape (x.kill) : y;
     }

@@ -622,6 +622,29 @@ static bool situationTests()
         return sine < -35.0 && sine < tri - 10.0;
     });
 
+    // Bypass: カットオフ・レゾナンス・HPF が効かない。入れて戻すと元の音。切り替えでプチッと鳴らない
+    add ("filter bypass: open, smooth, and back to the same sound", [] (std::string& detail)
+    {
+        double worst = 0, click = 0, level = 0;
+        for (int model = 0; model < 4; ++model)
+        {
+            const Settings dark { { ft, (float) model }, { o1w, 4 }, { o2l, 0 }, { fc, 60 }, { fr, .5f }, { hpf, 2000 }, { fenv, 0 }, { fkey, 0 }, { vin, 0 },
+                                  { pid::as, 1 }, { drv, 0 }, { fdr, .1f } };
+            Take plain (dark), t (dark);
+            for (auto* x : { &plain, &t }) { x->on ({ 60 }); x->run (0.5); }
+            t.e->setFilterBypass (true);  t.run (0.5); plain.run (0.5);
+            level = dB (rms (t.L, t.at (0.7), t.at (1.0)) / rms (plain.L, plain.at (0.7), plain.at (1.0)));
+            if (level < 20.0) return false;
+            t.e->setFilterBypass (false); t.run (0.5); plain.run (0.5);
+            for (size_t i = t.at (1.1); i < t.L.size(); ++i) worst = std::max (worst, (double) std::abs (t.L[i] - plain.L[i]));
+            // サイン波なので、切り替えの前後 20 ms の動きは、鳴り続けている間の動きを超えない
+            auto step = [&] (double a, double b) { double m = 0; for (size_t i = t.at (a); i < t.at (b); ++i) m = std::max (m, (double) std::abs (t.L[i + 1] - t.L[i])); return m; };
+            click = std::max (click, std::max (step (0.49, 0.55), step (0.99, 1.05)) / step (0.7, 0.9));
+        }
+        detail = text ("back within %.1e, step x%.2f", worst, click);
+        return worst < 1.0e-6 && click < 1.2;
+    });
+
     // LFO の拍同期: 曲の位置がなければ弾き始めから、テンポどおりの速さで。DAW の再生中は曲の拍にぴったり合う
     add ("lfo sync without a song position: starts at the key, right speed", [] (std::string& detail)
     {

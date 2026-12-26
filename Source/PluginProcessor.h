@@ -95,6 +95,10 @@ public:
     std::atomic<bool> scopeShown { false };  // Scope のページを開いているか（画面を作り直しても戻す。保存はしない）
     std::atomic<bool> scope3D { false };     // Scope のページを 3D で見るか。プロジェクトに保存する
 
+    // フィルターを一時的に外して聴く（音作りの確認用）。音色にもプロジェクトにも保存しない。
+    // 別の音色にしたとき、プロジェクトを開いたとき、画面を閉じたときに元へ戻る。書き出し（オフライン）では効かない
+    std::atomic<bool> filterBypass { false };
+
     // アルペジエーター（画面の表示用）
     std::atomic<int> arpStepShown { -1 };     // 今鳴らしている拍（0〜31）。止まっていれば -1
     std::atomic<float> arpHostBpm { 0.0f };   // DAW のテンポ（分からなければ 0。そのときは Arp Tempo を使う）

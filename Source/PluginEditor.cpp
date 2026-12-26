@@ -348,7 +348,14 @@ DF8Editor::DF8Editor (DF8Processor& p)
     miniScopeButton.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
     miniScopeButton.setToggleState (proc.miniScopeShown.load(), juce::dontSendNotification);
     miniScopeButton.onClick = [this] { setMiniScopeShown (! proc.miniScopeShown.load()); };
-    for (auto* b : { &libraryButton, &openButton, &saveButton, &saveAsButton, &initButton, &undoButton, &redoButton, &randomButton, &panicButton, &miniKeyboardButton, &miniScopeButton, &scopeButton, &arpButton, &fxButton, &modButton, &aboutButton })
+    filterBypassButton.setColour (juce::TextButton::buttonOnColourId, col::red);
+    filterBypassButton.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
+    filterBypassButton.onClick = [this]
+    {
+        proc.filterBypass = ! proc.filterBypass.load();
+        updateEffectDimming();
+    };
+    for (auto* b : { &filterBypassButton, &libraryButton, &openButton, &saveButton, &saveAsButton, &initButton, &undoButton, &redoButton, &randomButton, &panicButton, &miniKeyboardButton, &miniScopeButton, &scopeButton, &arpButton, &fxButton, &modButton, &aboutButton })
     {
         b->setWantsKeyboardFocus (false);
         content.addAndMakeVisible (*b);
@@ -535,6 +542,8 @@ void DF8Editor::applyLanguage()
     undoButton.setTooltip (tr ("元に戻す（Ctrl+Z）", "Undo (Ctrl+Z)"));
     redoButton.setTooltip (tr ("やり直す（Ctrl+Y）", "Redo (Ctrl+Y)"));
     randomButton.setTooltip (tr ("偶然の音色を作る", "Make a random voice"));
+    filterBypassButton.setTooltip (tr ("フィルターを一時的に外して聴く（確認用。音色には保存しません）。Drive はそのまま効く",
+                                       "Listen without the filter for a moment, to check what it does (not saved with the voice). Drive still works"));
     panicButton.setTooltip (tr ("鳴っている音と余韻を、すぐに全部止める", "Stop every note and effect tail at once"));
     miniKeyboardButton.setTooltip (tr ("画面の下に鍵盤を表示（隠しても PC キーボードで弾けます）", "Show the keyboard at the bottom (the PC keyboard plays even when it is hidden)"));
     miniScopeButton.setTooltip (tr ("画面の下に波形とスペクトルをいつも表示", "Always show the waveform and spectrum at the bottom"));
@@ -595,6 +604,7 @@ void DF8Editor::setPcKeyOctave (int octave)
 
 DF8Editor::~DF8Editor()
 {
+    proc.filterBypass = false;  // 画面がないと、外したままなのに気づけない
     if (std::abs (uiScale - savedScale) > 0.0005f)  // 変えてすぐ閉じたときも覚える
         AppSettings::setValue ("uiScale", juce::roundToInt (uiScale * 1000.0f) / 1000.0);
     removeMouseListener (&clickFocus);
@@ -852,6 +862,8 @@ void DF8Editor::updateEffectDimming()
     const bool eqOn = on (pid::fxEq), phaser = on (pid::fxPha);
     const bool keyed = on (pid::o2k);  // Osc B: 鍵を追うときは Freq が、固定のときは Octave・Semi・Fine が効かない
     const bool synced = on (pid::dsy), phaserSynced = on (pid::phS);
+    const bool filterOn = ! proc.filterBypass.load();  // 外している間も Drive は効く
+    filterBypassButton.setToggleState (! filterOn, juce::dontSendNotification);
     for (auto& c : controls)
     {
         bool active = true;
@@ -860,6 +872,8 @@ void DF8Editor::updateEffectDimming()
             case pid::lr: active = ! on (pid::lsy); break;   // 拍に合わせている間は Rate が効かない
             case pid::l2r: active = ! on (pid::l2s); break;
             case pid::stk: active = ! on (pid::vm); break;   // Poly だけ
+            case pid::ft: case pid::fsm: case pid::fc: case pid::fr: case pid::fenv: case pid::fkey: case pid::fvel: case pid::fmo: case pid::hpf:
+                active = filterOn; break;
             case pid::o2hz: active = ! keyed; break;
             case pid::o2o: case pid::o2s: case pid::o2f: active = keyed; break;
             case pid::drv: case pid::drt: case pid::drn: active = drive; break;
@@ -889,6 +903,7 @@ void DF8Editor::updatePageCover()
         (c->choice ? static_cast<juce::Component&> (*c->combo) : *c->slider).setVisible (visible);
         c->label->setVisible (visible);
     }
+    filterBypassButton.setVisible (kFilterSection >= covered);
     content.repaint();
 }
 
@@ -1258,6 +1273,8 @@ void DF8Editor::layoutContent()
     const int avail = W - 2 * M;
     int y = M + HEAD + GAP;
     layoutRows ({ { 0, 1, 2 }, { 3, 4, 5 }, { 6, 7 }, { 8, 9, 10 } }, y);
+    const auto filterArea = sections[(size_t) kFilterSection].bounds;
+    filterBypassButton.setBounds (filterArea.getRight() - 10 - 60, filterArea.getY() + 4, 60, 18);
     // FX のページ: つながりの順に DRIVE・EQ・PHASER / CHORUS・DELAY / REVERB
     layoutRows ({ { kMainSections, kMainSections + 1, kMainSections + 2 }, { kMainSections + 3, kMainSections + 4 }, { kMainSections + 5 } },
                 y + kFlowH + GAP, true);

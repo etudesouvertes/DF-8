@@ -401,6 +401,7 @@ void DF8Processor::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& 
 
     if (temp.getNumSamples() < n) temp.setSize (2, n, false, false, true);
     engine.setTuning (tuning.load (std::memory_order_relaxed));
+    engine.setFilterBypass (filterBypass.load (std::memory_order_relaxed) && ! isNonRealtime());
     float* L = temp.getWritePointer (0);
     float* R = temp.getWritePointer (1);
 
@@ -560,6 +561,7 @@ void DF8Processor::setTuning (float hz)
 
 void DF8Processor::initVoice()
 {
+    filterBypass = false;
     beginStep (true);
     for (auto* p : getParameters())
         p->setValueNotifyingHost (p->getDefaultValue());
@@ -569,6 +571,7 @@ void DF8Processor::initVoice()
 
 void DF8Processor::randomise()
 {
+    filterBypass = false;
     beginStep (false);
     randomiseValues();
     endStep();
@@ -718,6 +721,7 @@ bool DF8Processor::loadVoice (const juce::File& file, juce::String& message)
 
 void DF8Processor::applyParsedVoice (VoiceFile::Parsed& parsed, const juce::File& file)
 {
+    filterBypass = false;
     beginStep (true);
     for (const auto& [p, v] : parsed.values)
         p->setValueNotifyingHost (v);
@@ -843,6 +847,7 @@ void DF8Processor::setStateInformation (const void* data, int sizeInBytes)
             // 番号だけ戻す（音は保存した値のまま）。後回しの切り替えは取り消す
             cancelPendingUpdate();
             pendingProgram = -1;
+            filterBypass = false;
             currentProgram = juce::jlimit (0, getNumPrograms() - 1, (int) vt.getProperty ("factoryProgram", 0));
 
             // 今の音色の情報。ライブラリーより前の状態には無いので、そのころのプリセットの名前にする

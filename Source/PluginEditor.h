@@ -166,6 +166,8 @@ private:
     juce::TextButton libraryButton { "Library" }, openButton { "Open" }, saveButton { "Save" }, saveAsButton { "Save As" },
         initButton { "Init" }, undoButton { "Undo" }, redoButton { "Redo" }, scopeButton { "Scope" }, arpButton { "Arp" }, fxButton { "FX" }, modButton { "Mod" },
         randomButton { "Random" }, panicButton { "Panic" }, miniKeyboardButton { "Mini Keyboard" }, miniScopeButton { "Mini Scope" };
+    juce::TextButton filterBypassButton { "Bypass" };  // FILTER の段の右上
+    static constexpr int kFilterSection = 3;
     ScopeView miniScope;
     ScopeView scopePage;
     ArpView arpPage;
