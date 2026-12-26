@@ -1,5 +1,5 @@
 ﻿; DF-8 のインストーラー（Inno Setup 6）。scripts\package.ps1 が、版と集めたファイルの場所を渡して作る:
-;   ISCC.exe /DAppVersion=1.0.0 "/DStage=...\dist\DF-8 1.0.0" /O...\dist Packaging\DF-8.iss
+;   ISCC.exe /DAppVersion=<版> "/DStage=...\dist\DF-8 <版>" /O...\dist Packaging\DF-8.iss
 ; 同梱の音色は DF-8 の中に埋め込んであり、使う人が最初に開いたときに、その人の Documents へ書き出す。
 ; ここでは置かない（管理者として動くので、別の人の Documents に入ることがあるため）
 

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(DF8 VERSION 1.0.0) # 製品名は DF-8（PRODUCT_NAME）。旧仮称は Aether-8
+project(DF8 VERSION 1.1.0) # 製品名は DF-8（PRODUCT_NAME）。旧仮称は Aether-8
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
