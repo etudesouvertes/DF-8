@@ -154,7 +154,7 @@ void fileFormatTest (const juce::File& root)
             ++badFactory;
     }
     check ("Every factory voice has all values, a category, and a file name matching its name",
-           badFactory == 0 && FactoryVoices::embedded().size() == 261, juce::String (badFactory) + " bad");
+           badFactory == 0 && FactoryVoices::embedded().size() == 266, juce::String (badFactory) + " bad");
 
     // アルペジエーターを入れた同梱の音色（名前が DF Arp で始まり、タグ Arp が付いている）
     int arpVoices = 0, arpMismatch = 0;
@@ -407,6 +407,23 @@ void stateTest (const juce::File& root)
         }
         check ("A project keeps its Osc A / B waves (numbers as in 1.0.0, Sine added last)", same);
         b.setStateInformation (mb.getData(), (int) mb.getSize());
+    }
+
+    // 1.0.0 のプロジェクト: 同梱の音色が増えてプログラムの番号がずれても、名前で合わせ直す
+    {
+        DF8Processor c, d;
+        int bass = 0;
+        for (int i = 0; i < c.getNumPrograms(); ++i)
+            if (c.getProgramName (i) == "Bass: DF Ladder Bass")
+                bass = i;
+        c.setCurrentProgram (bass);
+        juce::MemoryBlock now, old;
+        c.getStateInformation (now);
+        auto xml = juce::AudioProcessor::getXmlFromBinary (now.getData(), (int) now.getSize());
+        xml->setAttribute ("factoryProgram", bass - 3);
+        juce::AudioProcessor::copyXmlToBinary (*xml, old);
+        d.setStateInformation (old.getData(), (int) old.getSize());
+        check ("An older project shows the right program after voices were added", bass > 3 && d.getCurrentProgram() == bass, d.getProgramName (d.getCurrentProgram()));
     }
 
     // ライブラリーより前の状態（"program" だけ）と、旧仮称 Aether-8 の状態

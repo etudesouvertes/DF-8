@@ -21,7 +21,7 @@ A free and open-source eight-voice synthesizer for Windows (VST3 / Standalone) t
 - Poly / Unison / Mono の 3 つのモードと、Poly で 1 音に 2〜4 ボイスを重ねる Stack。
 - 最大 32 ステップのアルペジエーター。強さ・長さ・オクターブ・休みをステップごとに描けます。
 - エフェクト（ドライブ、EQ、フェイザー、コーラス、ディレイ、リバーブ）。
-- 音色をバンク・カテゴリー・タグで整理する Library。同梱の音色は 261 種類。
+- 音色をバンク・カテゴリー・タグで整理する Library。同梱の音色は 266 種類。
 - 波形とスペクトルの表示（2D / 3D）、画面の鍵盤と PC キーボードでの演奏。
 - つまみの説明と案内は、日本語と英語で切り替えられます。
 
@@ -69,7 +69,7 @@ Moog、Oberheim、Prophet などの名前は、音の系統を説明するため
 - Poly, Unison and Mono modes, plus Stack, which layers 2 to 4 voices on each note in Poly.
 - An arpeggiator with up to 32 steps. Draw the velocity, gate, octave and rests for each step.
 - Effects: drive, EQ, phaser, chorus, delay and reverb.
-- A Library that organizes voices by bank, category and tag. 261 bundled voices.
+- A Library that organizes voices by bank, category and tag. 266 bundled voices.
 - Waveform and spectrum display (2D / 3D); play with the on-screen keyboard or your computer keyboard.
 - Knob help and messages in English or Japanese.
 

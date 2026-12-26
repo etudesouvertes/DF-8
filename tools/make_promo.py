@@ -256,7 +256,7 @@ def script():
         for n in c:
             ev.append((t + t0, "on %.3f %d 0.6" % (t + t0, n)))
             ev.append((t + t1, "off %.3f %d" % (t + t1, n)))
-    ev.append((t, "list %.3f %.3f What's inside|261 factory voices, 14 vintage styles and DF-8 originals|Ladder and SEM filters, high-pass, poly mod, ring modulator"
+    ev.append((t, "list %.3f %.3f What's inside|266 factory voices, 14 vintage styles and DF-8 originals|Ladder and SEM filters, high-pass, poly mod, ring modulator"
                   "|Two LFOs with tempo sync, aftertouch, poly stack, analog drift|32-step arpeggiator: velocity, gate, octave and rest per step|Drive, EQ, phaser, chorus, delay, spring / plate / hall reverb"
                   "|Voice library: banks, categories, tags, search|Output scope with a 3D waterfall view|Free and open source  -  VST3 and Standalone for Windows" % (t + 0.2, t + 6.9)))
     # 終わりの表題（AD-6・BZ-16 と同じ）: Pad の余韻を下げ、青い点が出る 0.2 秒にサウンドロゴ

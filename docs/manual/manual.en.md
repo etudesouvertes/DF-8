@@ -11,7 +11,7 @@ DF-8 is an eight-voice synthesizer that models the way classic analog polysynths
 - **Movement:** the Vintage knob gives each voice its own component tolerances and a slow drift in pitch.
 - **Expression:** aftertouch per key, two LFOs that can follow the tempo, and an arpeggiator with up to 32 steps.
 - **Effects:** drive, EQ, phaser, chorus, delay and reverb, in that order.
-- **Voices:** 261 are included. Each voice is one file, sorted by bank, category and tags.
+- **Voices:** 266 are included. Each voice is one file, sorted by bank, category and tags.
 
 **How to read this manual**
 

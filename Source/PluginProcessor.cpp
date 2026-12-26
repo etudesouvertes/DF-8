@@ -856,7 +856,12 @@ void DF8Processor::setStateInformation (const void* data, int sizeInBytes)
                     file = juce::File (path);
                 modified = (bool) vt.getProperty ("voiceModified", false);
             }
-            else if (vt.hasProperty ("program"))
+            // 番号は並び順なので、同梱の音色が増えるとずれる。前の版の番号は、音色の名前で合わせ直す
+            if (const int saved = currentProgram.load(); saved > 0 && factoryPrograms[(size_t) (saved - 1)].name != info.name)
+                for (size_t i = 0; i < factoryPrograms.size(); ++i)
+                    if (factoryPrograms[i].name == info.name)
+                        currentProgram = (int) i + 1;
+            if (! vt.hasProperty ("voiceInfo") && vt.hasProperty ("program"))
             {
                 static const char* oldPresets[] { "DF SEM Brass", "DF Ladder Bass", "DF Poly Mod Bell", "DF Sync Lead",
                                                   "DF Analog Pad", "DF Unison Monster", "DF SEM Notch Funk", "Init" };

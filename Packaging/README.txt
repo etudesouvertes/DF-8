@@ -7,7 +7,7 @@
 ==============================================================================
 
 DF-8 は、昔のアナログ・ポリシンセの音作りを計算で再現する、8 ボイスのシンセサイザーです。
-261 の音色を同梱しています。
+266 の音色を同梱しています。
 
 ■ 動く環境
 - Windows 10 / 11（64 ビット）
@@ -112,7 +112,7 @@ English
 ==============================================================================
 
 DF-8 is an eight-voice synthesizer that models the sound of classic analog polysynths.
-It comes with 261 voices.
+It comes with 266 voices.
 
 ■ Requirements
 - Windows 10 / 11 (64-bit)
