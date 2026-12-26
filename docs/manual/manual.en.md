@@ -150,7 +150,7 @@ Keep the result with **Save As**.
 
 | Knob | What it does |
 |---|---|
-| **Wave** | Waveform. Saw is bright and full, Pulse is hollow, Tri is soft. Saw+Pulse (A and B) plays both together. OSC C also has Sine |
+| **Wave** | Waveform. Saw is bright and full, Pulse is hollow, Tri is soft, Sine has no overtones. OSC A and B also have Saw+Pulse, which plays both together |
 | **Octave** | Register. 8' is normal; larger numbers are lower |
 | **Semi** | Shifts the pitch in semitones (B only) |
 | **Fine** | Shifts the pitch slightly. Two oscillators a little apart sound thicker |
@@ -172,6 +172,7 @@ When On, OSC A restarts with every cycle of OSC B. OSC B sets the pitch you hear
 Multiplies OSC A by OSC B. You hear the sum and difference of the two frequencies, which sounds like bells or metal.
 
 - To hear the ring modulator alone, set **Level** of OSC A and OSC B to 0.
+- With **Wave** of both OSC A and OSC B at Sine, the sound is clear and pure. Tri makes it brighter.
 - With **Key** Off and **Freq** at about 5 Hz, it becomes a tremolo.
 - With **Freq** at about 300 Hz, it becomes a bell that sounds different on every key.
 
@@ -262,7 +263,7 @@ Press into a key you are holding to shape the sound. DF-8 responds both to after
 
 Uses the filter envelope (**Filt env**) and OSC B (**Osc B**) to move the pitch of OSC A (**> Freq A**), its pulse width (**> PW A**) and the cutoff (**> Filter**).
 
-- Raise **Osc B** and set **> Freq A** to On for metallic, FM-like tones.
+- Raise **Osc B** and set **> Freq A** to On for metallic, FM-like tones. Switching **Wave** of OSC A and OSC B between Tri and Sine changes the tone.
 - Set **Key** of OSC B to Off and **Freq** to around 1 Hz, and OSC B becomes a slow LFO that moves separately in every voice.
 
 ## 8. FX page (effects)

@@ -389,6 +389,26 @@ void stateTest (const juce::File& root)
                juce::String (value (b, "ring")));
     }
 
+    // 1.0.0 のプロジェクト（Osc A・B の波形は 0〜3 の番号）: Sine を足したあとも同じ波形で開く。Sine も保存できる
+    {
+        static const char* const names[] = { "Saw", "Pulse", "Tri", "Saw+Pulse", "Sine" };
+        bool same = true;
+        for (int w = 0; w < 5; ++w)
+        {
+            auto xml = juce::AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize());
+            for (auto* e : xml->getChildWithTagNameIterator ("PARAM"))
+                if (e->getStringAttribute ("id") == "o1w" || e->getStringAttribute ("id") == "o2w")
+                    e->setAttribute ("value", (double) w);
+            juce::MemoryBlock state;
+            juce::AudioProcessor::copyXmlToBinary (*xml, state);
+            b.setStateInformation (state.getData(), (int) state.getSize());
+            for (auto* id : { "o1w", "o2w" })
+                same = same && (int) value (b, id) == w && b.apvts.getParameter (id)->getCurrentValueAsText() == names[w];
+        }
+        check ("A project keeps its Osc A / B waves (numbers as in 1.0.0, Sine added last)", same);
+        b.setStateInformation (mb.getData(), (int) mb.getSize());
+    }
+
     // ライブラリーより前の状態（"program" だけ）と、旧仮称 Aether-8 の状態
     for (const char* tag : { "DF8", "AETHER" })
     {

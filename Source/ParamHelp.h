@@ -13,8 +13,8 @@ inline juce::String description (int index)
     switch (index)
     {
         // オシレーター
-        case o1w: case o2w: return tr ("波形。Saw は明るく厚い音、Pulse は中のうつろな音、Tri は柔らかい音、Saw+Pulse は両方を重ねた音",
-                                       "Waveform. Saw is bright and full, Pulse is hollow, Tri is soft, Saw+Pulse plays both together");
+        case o1w: case o2w: return tr ("波形。Saw は明るく厚い音、Pulse は中のうつろな音、Tri は柔らかい音、Saw+Pulse は両方を重ねた音、Sine は倍音のない音",
+                                       "Waveform. Saw is bright and full, Pulse is hollow, Tri is soft, Saw+Pulse plays both together, Sine has no overtones");
         case o3w: return tr ("波形。Saw は明るく厚い音、Pulse は中のうつろな音、Tri は柔らかい音、Sine は倍音のない音",
                              "Waveform. Saw is bright and full, Pulse is hollow, Tri is soft, Sine has no overtones");
         case o1o: case o2o: case o3o: return tr ("音域。8' が普通の高さで、数が大きいほど低い", "Register. 8' is normal; larger numbers are lower");

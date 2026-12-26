@@ -603,6 +603,25 @@ static bool situationTests()
         return low > -40 && std::abs (low - high) < 2.0 && key < low - 30;
     });
 
+    // A と B の両方をサイン波にすると、和と差の 2 つの音だけになる（三角波だと、ほかの倍音も混じる）
+    add ("ring mod of two sines is two pure tones", [] (std::string& detail)
+    {
+        auto rest = [] (float wave)
+        {
+            Take t ({ { o1w, wave }, { o1l, 0 }, { o2w, wave }, { o2l, 0 }, { ring, .2f }, { o2k, 0 }, { o2hz, 100 }, { fc, 20000 }, { fr, 0 }, { fenv, 0 },
+                      { fdr, 0 }, { drv, 0 }, { vin, 0 }, { as, 1 } });
+            t.on ({ 60 }); t.run (1.2);
+            const size_t a = t.at (0.2), b = t.at (1.2);
+            const double all = std::pow (rms (t.L, a, b), 2.0);
+            double two = 0;
+            for (double hz : { kC4 - 100, kC4 + 100 }) two += std::pow (partial (t.L, a, b, hz, 48000), 2.0) / 2;
+            return 10.0 * std::log10 (std::max (all - two, 1.0e-14) / all);
+        };
+        const double sine = rest (4), tri = rest (2);
+        detail = text ("the rest: %.1f dB, triangles %.1f dB", sine, tri);
+        return sine < -35.0 && sine < tri - 10.0;
+    });
+
     // LFO の拍同期: 曲の位置がなければ弾き始めから、テンポどおりの速さで。DAW の再生中は曲の拍にぴったり合う
     add ("lfo sync without a song position: starts at the key, right speed", [] (std::string& detail)
     {
@@ -755,7 +774,7 @@ static bool situationTests()
     });
 
     // ハードシンクの折り返し: 96 kHz（中の計算のレート）で折り返した高い倍音が、聞こえる所に落ちてこないか
-    for (int w = 0; w < 4; ++w)
+    for (int w = 0; w < 5; ++w)
         add (text ("sync without aliasing, wave %d", w), [w] (std::string& detail)
         {
             Take t ({ { o1w, (float) w }, { o2l, 0 }, { o2f, 0 }, { pid::sync, 1 }, { pmF, 1 }, { pmFe, .304f }, { pid::fs, 1 }, { fc, 20000 }, { fr, 0 },

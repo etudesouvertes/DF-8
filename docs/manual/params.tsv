@@ -1,9 +1,9 @@
-Osc A Wave	Saw / Pulse / Tri / Saw+Pulse	Saw
+Osc A Wave	Saw / Pulse / Tri / Saw+Pulse / Sine	Saw
 Osc A Octave	32' / 16' / 8' / 4' / 2'	8'
 Osc A PW	5% – 95%	50%
 Osc A Level	0% – 100%	80%
 Sub Level	0% – 100%	0%
-Osc B Wave	Saw / Pulse / Tri / Saw+Pulse	Saw
+Osc B Wave	Saw / Pulse / Tri / Saw+Pulse / Sine	Saw
 Osc B Octave	32' / 16' / 8' / 4' / 2'	8'
 Osc B Semi	-12 st – +12 st	0 st
 Osc B Fine	-50 ct – +50 ct	+7 ct

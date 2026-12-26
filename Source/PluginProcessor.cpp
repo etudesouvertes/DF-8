@@ -9,15 +9,15 @@ const std::array<ParamDef, pid::NUM>& paramDefs()
 {
     static const juce::StringArray oct { "32'", "16'", "8'", "4'", "2'" }, offOn { "Off", "On" },
         lfoSync { "Off", "1/32", "1/16T", "1/16", "1/8T", "1/8", "1/8D", "1/4T", "1/4", "1/4D", "1/2", "1/1", "2/1", "4/1", "8/1" },
-        wav { "Saw", "Pulse", "Tri", "Saw+Pulse" };
+        wav { "Saw", "Pulse", "Tri", "Saw+Pulse", "Sine" };  // 音色ファイルは名前、エンジンは番号で見るので、足すときは最後に
     // Order must match pid::Id。拍ごとの値（pid::arpStep から）は下でまとめて作る
     static std::array<ParamDef, pid::NUM> defs { {
-        { "o1w",  "Osc A Wave",      PD::Choice, 0, 3, 0, 1, "", wav },
+        { "o1w",  "Osc A Wave",      PD::Choice, 0, 4, 0, 1, "", wav },
         { "o1o",  "Osc A Octave",    PD::Choice, 0, 4, 2, 1, "", oct },
         { "o1pw", "Osc A PW",        PD::Lin, .05f, .95f, .5f, 0, "pct", {} },
         { "o1l",  "Osc A Level",     PD::Lin, 0, 1, .8f, 0, "pct", {} },
         { "sub",  "Sub Level",       PD::Lin, 0, 1, 0, 0, "pct", {} },
-        { "o2w",  "Osc B Wave",      PD::Choice, 0, 3, 0, 1, "", wav },
+        { "o2w",  "Osc B Wave",      PD::Choice, 0, 4, 0, 1, "", wav },
         { "o2o",  "Osc B Octave",    PD::Choice, 0, 4, 2, 1, "", oct },
         { "o2s",  "Osc B Semi",      PD::Lin, -12, 12, 0, 1, "st", {} },
         { "o2f",  "Osc B Fine",      PD::Lin, -50, 50, 7, 0, "ct", {} },
