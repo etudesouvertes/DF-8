@@ -57,6 +57,14 @@ public:
         currentStep = -1;
     }
 
+    // 鍵とペダルを全部離したことにする（Latch の和音は残る）
+    void releaseKeys()
+    {
+        std::fill (std::begin (phys), std::end (phys), false);
+        pedal = false;
+        dropReleased();
+    }
+
     // --- 鍵の出入り（アルペジエーターが切れていても呼んで、押さえている鍵を覚えておく）
     void keyDown (int n, float vel)
     {

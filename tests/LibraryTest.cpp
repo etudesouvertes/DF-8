@@ -1360,6 +1360,52 @@ void hostTest()
         const auto jump = juce::Decibels::gainToDecibels (corner (from, x.size()) / steady);
         check ("Bypass fades out without a click", jump < 6.0f, juce::String (jump, 1) + " dB");
     }
+    // ホストが処理を止めている間（REAPER で FX のチェックを外したときなど。processBlock は呼ばれず、reset だけが来る）に
+    // 離した鍵とペダルは、戻したときに残らない。次の音は鳴る
+    for (const bool pedal : { false, true })
+    {
+        Rig r;
+        wet (r.p);
+        if (pedal) r.send (M::controllerEvent (1, 64, 127));
+        for (int n : { 48, 55 }) r.send (on (n));
+        r.send (M::aftertouchChange (1, 48, 127));
+        const auto before = r.render (0.5);
+        r.p.reset();  // ここで止まり、離した知らせは届かない
+        const auto back = r.render (0.5);
+        const int hung = r.held();
+        const bool touched = r.p.touchShown.load() > 0.0f;
+        r.send (on (64));
+        const auto next = r.render (0.3);
+        r.send (off (64)); r.render (0.1);
+        check (juce::String ("Keys let go while the host is stopped do not hang") + (pedal ? ", nor does the pedal" : ""),
+               before > -40.0 && back < -90.0 && hung == 0 && ! touched && next > -40.0 && r.held() == 0,
+               "before " + db (before) + ", back on " + db (back) + ", " + juce::String (hung) + " held, next note " + db (next) + ", then " + juce::String (r.held()) + " held");
+    }
+    // アルペジエーター: 押さえていた鍵は離したことになり、Latch の並びは続く（REAPER は再生を始めるときにも reset を呼ぶ）
+    for (const bool latch : { false, true })
+    {
+        Rig r;
+        turn (r.p, "arpOn", 1.0f);
+        turn (r.p, "arpLatch", latch ? 1.0f : 0.0f);
+        r.send (on (60));
+        const auto before = r.render (0.5);
+        r.p.reset();
+        r.render (0.2);
+        const auto after = r.render (1.0);
+        check (latch ? "The latched arpeggio goes on after the host was stopped" : "The arpeggio of a held key ends when the host is stopped",
+               before > -40.0 && (latch ? after > -40.0 : after < -90.0), db (before) + " -> " + db (after));
+    }
+    {
+        // バイパスで休んでいる間に止まったときも残らない
+        Rig r;
+        r.bypassed = true; r.render (0.1);
+        r.send (M::controllerEvent (1, 64, 127)); r.send (on (60)); r.render (0.1);
+        r.p.reset();
+        r.render (0.1);
+        r.bypassed = false;
+        const auto back = r.render (0.3);
+        check ("Keys pressed during bypass do not hang after the host was stopped", back < -90.0 && r.held() == 0, db (back));
+    }
     {
         // 余韻の長さ: 本当に消えるまでより短くないか（書き出しで切れないように）、長すぎないか
         struct Set { const char* id; float value; };

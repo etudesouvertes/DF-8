@@ -393,10 +393,26 @@ void DF8Processor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce:
     process (buffer, midi, true);
 }
 
+void DF8Processor::silenceAll()
+{
+    arp.releaseAll ([] (int, bool, int, float) {});
+    engine.silence();
+}
+
 void DF8Processor::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, bool bypassed)
 {
     juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples();
+    // ホストが処理を止めた（REAPER で FX のチェックを外したときなど）。止まっている間に離した鍵は知らされず、鳴り続けてしまうので、
+    // 鍵とペダルを離したことにする。Latch の和音は残す（REAPER は再生を始めるときにも呼ぶので、並びが止まらないように）
+    if (stopRequested.exchange (false))
+    {
+        silenceAll();
+        keyboardState.reset();
+        arp.releaseKeys();
+        engine.setSustain (false);
+        for (int k = 0; k < 128; ++k) engine.setPolyPressure (k, 0.0f);
+    }
     keyboardState.processNextMidiBuffer (midi, 0, n, true);
     for (int i = 0; i < pid::NUM; ++i) engine.p[i] = raw[(size_t) i]->load();
 
@@ -514,8 +530,7 @@ void DF8Processor::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& 
         if (outGain <= 0.0f)
         {
             // 消えた: 音と余韻を空にして休む（戻したときに、古い余韻の続きが出ないように）
-            arp.releaseAll ([] (int, bool, int, float) {});
-            engine.silence();
+            silenceAll();
         }
     }
 
