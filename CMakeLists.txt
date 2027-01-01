@@ -96,6 +96,15 @@ if(MSVC)
     target_compile_options(DF8LibraryTest PRIVATE /utf-8)
 endif()
 
+# 音を作る処理の中でメモリを確保・解放しないことの検査
+add_executable(DF8RealtimeTest tests/RealtimeTest.cpp tests/AllocationWatch.cpp)
+target_include_directories(DF8RealtimeTest PRIVATE Source)
+target_link_libraries(DF8RealtimeTest PRIVATE DF8 juce::juce_audio_formats)
+if(MSVC)
+    target_compile_options(DF8RealtimeTest PRIVATE /utf-8 /Zi)
+    target_link_options(DF8RealtimeTest PRIVATE /DEBUG /OPT:REF /OPT:ICF)  # 見つけた場所を関数の名前で出すため
+endif()
+
 # 紹介動画の書き出し（台本どおりに本物の音源と画面で鳴らし、コマの画像と音を書き出す）。tools/make_promo.py から使う
 add_executable(DF8PromoRender tools/PromoRender.cpp)
 target_include_directories(DF8PromoRender PRIVATE Source)

@@ -19,7 +19,7 @@ const std::array<ParamDef, pid::NUM>& paramDefs();
 
 class DF8Processor : public juce::AudioProcessor,
                      private juce::AudioProcessorParameter::Listener,
-                     private juce::AsyncUpdater
+                     private juce::Timer
 {
 public:
     DF8Processor();
@@ -122,6 +122,9 @@ private:
     juce::AudioBuffer<float> temp;
 
     void process (juce::AudioBuffer<float>&, juce::MidiBuffer&, bool bypassed);
+    void processPart (juce::AudioBuffer<float>&, const juce::MidiBuffer&, int start, int n, bool bypassed);
+    juce::MidiBuffer& withoutLongMessages (juce::MidiBuffer&);
+    juce::MidiBuffer shortMidi;  // 長いメッセージ（SysEx）を除いた MIDI
     void handleMidi (const juce::MidiMessage& m, bool arpOn);
     void silenceAll();  // 音と余韻をなくす（音を作る側から呼ぶ）
     std::atomic<bool> stopRequested { false };
@@ -157,7 +160,8 @@ private:
     std::atomic<int> currentProgram { 0 }, pendingProgram { -1 };
     void loadFactoryPrograms();
     void applyProgram (int index);
-    void handleAsyncUpdate() override;
+    // 音を作る側から頼まれた切り替えを、メッセージスレッドで行う。triggerAsyncUpdate は音を作る側でメモリを確保するので、こちらから見に行く
+    void timerCallback() override;
 
     // 元に戻す / やり直し
     struct VoiceIdentity

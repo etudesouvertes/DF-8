@@ -252,6 +252,18 @@ DF8Processor::DF8Processor()
     }
     for (auto* p : getParameters())
         p->addListener (this);  // 画面の操作（ジェスチャー）を元に戻す履歴に
+
+    // 画面の鍵盤への最初の知らせで、JUCE がメモリを確保する。音を作る側で起きないよう、ここで済ませておく
+    struct : juce::MidiKeyboardState::Listener
+    {
+        void handleNoteOn (juce::MidiKeyboardState*, int, int, float) override {}
+        void handleNoteOff (juce::MidiKeyboardState*, int, int, float) override {}
+    } listener;
+    keyboardState.addListener (&listener);
+    keyboardState.processNextMidiEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 1));
+    keyboardState.processNextMidiEvent (juce::MidiMessage::noteOff (1, 60));
+    keyboardState.removeListener (&listener);
+
     loadFactoryPrograms();
     miniKeyboardShown = defaultMiniKeyboardShown();
 
@@ -265,11 +277,12 @@ DF8Processor::DF8Processor()
     else
         setCurrentVoice ({}, {}, false);
     clearHistory();
+    startTimer (20);
 }
 
 DF8Processor::~DF8Processor()
 {
-    cancelPendingUpdate();
+    stopTimer();
     for (auto* p : getParameters())
         p->removeListener (this);
 }
@@ -289,6 +302,7 @@ void DF8Processor::prepareToPlay (double sampleRate, int samplesPerBlock)
     arpStepShown = -1;
     scopeTap.sampleRate.store (sampleRate);
     temp.setSize (2, juce::jmax (1, samplesPerBlock));
+    shortMidi.ensureSize (8192);
     keyboardState.reset();
     outGain = 1.0f;
     outGainStep = (float) (1.0 / (0.010 * sampleRate));
@@ -399,10 +413,28 @@ void DF8Processor::silenceAll()
     engine.silence();
 }
 
-void DF8Processor::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, bool bypassed)
+// 3 バイトより長いメッセージ（SysEx）を除く。DF-8 は使わないが、JUCE が読むたびにメモリを確保して複製してしまう
+juce::MidiBuffer& DF8Processor::withoutLongMessages (juce::MidiBuffer& midi)
+{
+    if (std::none_of (midi.begin(), midi.end(), [] (const auto& meta) { return meta.numBytes > 3; }))
+        return midi;
+    shortMidi.clear();
+    for (const auto meta : midi)
+        if (meta.numBytes <= 3)
+            shortMidi.addEvent (meta.data, meta.numBytes, meta.samplePosition);
+    return shortMidi;
+}
+
+void DF8Processor::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& hostMidi, bool bypassed)
 {
     juce::ScopedNoDenormals noDenormals;
-    const int n = buffer.getNumSamples();
+    auto& midi = withoutLongMessages (hostMidi);
+    const int total = buffer.getNumSamples(), largest = temp.getNumSamples();
+    if (largest == 0)  // prepareToPlay の前
+    {
+        buffer.clear();
+        return;
+    }
     // ホストが処理を止めた（REAPER で FX のチェックを外したときなど）。止まっている間に離した鍵は知らされず、鳴り続けてしまうので、
     // 鍵とペダルを離したことにする。Latch の和音は残す（REAPER は再生を始めるときにも呼ぶので、並びが止まらないように）
     if (stopRequested.exchange (false))
@@ -413,12 +445,33 @@ void DF8Processor::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& 
         engine.setSustain (false);
         for (int k = 0; k < 128; ++k) engine.setPolyPressure (k, 0.0f);
     }
-    keyboardState.processNextMidiBuffer (midi, 0, n, true);
+    keyboardState.processNextMidiBuffer (midi, 0, total, true);
     for (int i = 0; i < pid::NUM; ++i) engine.p[i] = raw[(size_t) i]->load();
-
-    if (temp.getNumSamples() < n) temp.setSize (2, n, false, false, true);
     engine.setTuning (tuning.load (std::memory_order_relaxed));
     engine.setFilterBypass (filterBypass.load (std::memory_order_relaxed) && ! isNonRealtime());
+
+    // 伝えられた大きさより大きいブロックは、区切って作る（ここで場所を取り直さないように）
+    int start = 0;
+    do
+    {
+        const int n = juce::jmin (largest, total - start);
+        processPart (buffer, midi, start, n, bypassed);
+        start += n;
+    }
+    while (start < total);
+}
+
+// buffer の start から n サンプル分の音を作る
+void DF8Processor::processPart (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& midi, int start, int n, bool bypassed)
+{
+    const bool last = start + n >= buffer.getNumSamples();
+    // この区切りの MIDI。ブロックの外を指すものは、いちばん近い端で
+    auto forEachMessage = [&] (auto&& handle)
+    {
+        for (const auto meta : midi)
+            if (const int at = juce::jmax (0, meta.samplePosition) - start; at >= 0 && (at < n || last))
+                handle (meta.getMessage(), juce::jmin (at, n));
+    };
     float* L = temp.getWritePointer (0);
     float* R = temp.getWritePointer (1);
 
@@ -428,8 +481,8 @@ void DF8Processor::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& 
     {
         // バイパスで止まっている: 鍵・ペダル・ホイールだけ覚えておく
         if (panicWanted.exchange (false)) { arp.reset(); engine.silence(); }
-        for (const auto meta : midi) handleMidi (meta.getMessage(), arpOn);
-        buffer.clear();
+        forEachMessage ([&] (const juce::MidiMessage& m, int) { handleMidi (m, arpOn); });
+        buffer.clear (start, n);
         temp.clear();
         scopeTap.push (L, R, n);
         arpStepShown.store (-1, std::memory_order_relaxed);
@@ -450,7 +503,7 @@ void DF8Processor::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& 
                 arpSettings.bpm = *bpm;
             }
             if (const auto ppq = pos->getPpqPosition(); ppq.hasValue() && pos->getIsPlaying() && hostBpm > 0.0f)
-                hostPpq = *ppq;
+                hostPpq = *ppq + start / getSampleRate() * *pos->getBpm() / 60.0;
         }
     arpHostBpm.store (hostBpm, std::memory_order_relaxed);
     engine.setTempo ((float) arpSettings.bpm);  // ディレイの Sync も同じテンポ（DAW か Tempo のつまみ）
@@ -507,13 +560,12 @@ void DF8Processor::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& 
         }
         arpPos = t;
     };
-    for (const auto meta : midi)
+    forEachMessage ([&] (const juce::MidiMessage& m, int t)
     {
-        const int t = juce::jlimit (0, n, meta.samplePosition);
         runArp (t);
         renderTo (t);
-        handleMidi (meta.getMessage(), arpOn);
-    }
+        handleMidi (m, arpOn);
+    });
     runArp (n);
     renderTo (n);
     arpStepShown.store (arpOn ? arp.getCurrentStep() : -1, std::memory_order_relaxed);
@@ -536,14 +588,14 @@ void DF8Processor::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& 
 
     if (buffer.getNumChannels() >= 2)
     {
-        buffer.copyFrom (0, 0, L, n);
-        buffer.copyFrom (1, 0, R, n);
-        for (int c = 2; c < buffer.getNumChannels(); ++c) buffer.clear (c, 0, n);
+        buffer.copyFrom (0, start, L, n);
+        buffer.copyFrom (1, start, R, n);
+        for (int c = 2; c < buffer.getNumChannels(); ++c) buffer.clear (c, start, n);
     }
     else if (buffer.getNumChannels() == 1)
     {
-        buffer.copyFrom (0, 0, L, n, 0.5f);
-        buffer.addFrom (0, 0, R, n, 0.5f);
+        buffer.copyFrom (0, start, L, n, 0.5f);
+        buffer.addFrom (0, start, R, n, 0.5f);
     }
 
     scopeTap.push (L, R, n);
@@ -786,13 +838,10 @@ void DF8Processor::setCurrentProgram (int index)
     if (juce::MessageManager::existsAndIsCurrentThread())
         applyProgram (index);
     else
-    {
-        pendingProgram = index;  // 音を出す処理などから呼ばれたときは、メッセージスレッドで読み込む
-        triggerAsyncUpdate();
-    }
+        pendingProgram = index;  // 音を出す処理などから呼ばれたときは、メッセージスレッドで読み込む（timerCallback）
 }
 
-void DF8Processor::handleAsyncUpdate()
+void DF8Processor::timerCallback()
 {
     const int index = pendingProgram.exchange (-1);
     if (juce::isPositiveAndBelow (index, getNumPrograms()) && index != currentProgram.load())
@@ -889,7 +938,6 @@ void DF8Processor::setStateInformation (const void* data, int sizeInBytes)
             scope3D = (bool) vt.getProperty ("scope3D", false);
             tuning = juce::jlimit (kMinTuning, kMaxTuning, (float) vt.getProperty ("tuning", 440.0f));
             // 番号だけ戻す（音は保存した値のまま）。後回しの切り替えは取り消す
-            cancelPendingUpdate();
             pendingProgram = -1;
             filterBypass = false;
             currentProgram = programFromState (vt);
