@@ -1,0 +1,151 @@
+# DF-8 のリリースの下書きを作る。GitHub の Actions → 「Release draft」→「Run workflow」で始める。
+# ビルド、全部の検査、配布物の作成までを行い、リリースは「下書き」で止める。公開は人が確かめてから押す（タグもそのとき付く）。
+# 使い方: docs/release-checklist.md
+name: Release draft
+
+on:
+  workflow_dispatch:
+    inputs:
+      draft:
+        description: リリースの下書きを作る（外すと、ビルドと検査だけ）
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-draft
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: powershell
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      # 使う部品は、中身が変わらないようにコミットで指定する
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+
+      - name: Check the version and the documents
+        id: check
+        run: |
+          $version = & scripts\check-release.ps1 | Select-Object -Last 1
+          "version=$version" | Out-File $env:GITHUB_OUTPUT -Append -Encoding ascii
+
+      - name: Get pandoc
+        run: |
+          $zip = "$env:RUNNER_TEMP\pandoc.zip"
+          curl.exe -sSfL --retry 3 -o $zip https://github.com/jgm/pandoc/releases/download/3.15/pandoc-3.15-windows-x86_64.zip
+          if ($LASTEXITCODE) { throw "Could not download pandoc" }
+          if ((Get-FileHash $zip).Hash -ne "e2a4ef90759932b574f4e4afcf624b7f8b9b14cbba8744e86266a9096d351247") { throw "pandoc.zip is not the expected file" }
+          Expand-Archive $zip "$env:RUNNER_TEMP\pandoc"
+          (Get-ChildItem "$env:RUNNER_TEMP\pandoc" -Recurse -Filter pandoc.exe).DirectoryName | Out-File $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -A x64
+          exit $LASTEXITCODE
+
+      - name: Build
+        run: |
+          cmake --build build --config Release --target DF8_VST3 DF8_Standalone DF8EngineTest DF8LibraryTest DF8RealtimeTest --parallel
+          exit $LASTEXITCODE
+
+      - name: Test
+        run: |
+          & scripts\test.ps1 -NoBuild
+          exit $LASTEXITCODE
+
+      - name: Package
+        run: |
+          & scripts\package.ps1
+          exit $LASTEXITCODE
+
+      - name: Build the VST3 validator
+        run: |
+          $sdk = "$env:RUNNER_TEMP\vst3sdk"
+          New-Item -ItemType Directory -Force $sdk, build\tools\pluginval | Out-Null
+          git -C $sdk init -q
+          git -C $sdk fetch -q --depth 1 https://github.com/steinbergmedia/vst3sdk.git 3cdf9ca5d1f5b1b21e0a86832aa4abe55607bd96  # 3.8.1
+          if ($LASTEXITCODE) { throw "Could not fetch the VST3 SDK" }
+          git -C $sdk -c advice.detachedHead=false checkout -q FETCH_HEAD
+          git -C $sdk remote add origin https://github.com/steinbergmedia/vst3sdk.git
+          git -C $sdk submodule update -q --init --depth 1 base cmake pluginterfaces public.sdk
+          if ($LASTEXITCODE) { throw "Could not fetch the parts of the VST3 SDK" }
+          cmake -S $sdk -B "$sdk\build" -A x64 -DSMTG_ENABLE_VSTGUI_SUPPORT=OFF -DSMTG_ENABLE_VST3_PLUGIN_EXAMPLES=OFF -DSMTG_CREATE_PLUGIN_LINK=OFF
+          if ($LASTEXITCODE) { throw "Could not configure the VST3 SDK" }
+          cmake --build "$sdk\build" --config Release --target validator --parallel
+          if ($LASTEXITCODE) { throw "Could not build the validator" }
+          Copy-Item (Get-ChildItem "$sdk\build" -Recurse -Filter validator.exe | Select-Object -First 1).FullName build\tools\pluginval\
+
+      # 配布物に入れた VST3 そのものを検査する
+      - name: Validate the packaged plug-in
+        run: |
+          & scripts\validate.ps1 -Plugin "dist\DF-8 ${{ steps.check.outputs.version }}\VST3\Etudes ouvertes\DF-8.vst3" -RequireValidator
+          exit $LASTEXITCODE
+
+      - name: Collect the release files
+        run: |
+          $version = "${{ steps.check.outputs.version }}"
+          New-Item -ItemType Directory release | Out-Null
+          Copy-Item "dist\DF-8-$version-win64-setup.exe", "dist\DF-8-$version-win64.zip" release
+          Copy-Item "docs\release-notes\$version.md" release\notes.md
+          $summary = @("### DF-8 $version", "", "| File | SHA-256 |", "|---|---|")
+          Get-ChildItem release -Filter DF-8-* | ForEach-Object { $summary += "| $($_.Name) | $((Get-FileHash $_.FullName).Hash.ToLower()) |" }
+          $summary | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: release/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Keep the logs if something failed
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: logs
+          path: |
+            build/test-logs/*.txt
+            build/tools/pluginval/logs/
+          retention-days: 14
+
+  # 書き込みの権限は、ここだけに渡す。リポジトリの中身は動かさない
+  draft:
+    needs: build
+    if: inputs.draft && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+
+      - name: Make or replace the draft
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          title="Études ouvertes DF-8 $VERSION"
+          state=$(gh release list --limit 100 --json tagName,isDraft --jq ".[] | select(.tagName == \"$tag\") | .isDraft")
+          case "$state" in
+            "")   gh release create "$tag" release/DF-8-* --draft --target "$GITHUB_SHA" --title "$title" --notes-file release/notes.md ;;
+            true) gh release edit "$tag" --draft --target "$GITHUB_SHA" --title "$title" --notes-file release/notes.md
+                  gh release upload "$tag" release/DF-8-* --clobber ;;
+            *)    echo "::error::$tag is already published"; exit 1 ;;
+          esac
+          echo "下書きを作りました。[Releases](https://github.com/$GITHUB_REPOSITORY/releases) で確かめてから公開してください。" >> "$GITHUB_STEP_SUMMARY"
