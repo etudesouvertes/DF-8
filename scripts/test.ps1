@@ -51,6 +51,8 @@ foreach ($r in $running) {
         $failed += $r.Suite
         $shown = if ($ng.Count) { $ng } else { $lines | Select-Object -Last 15 }
         $shown | ForEach-Object { Write-Host "    $_" }
+        # GitHub では、落ちた検査を実行結果のページにも出す（ログインしなくても読める）
+        if ($env:GITHUB_ACTIONS) { Write-Host "::error title=$($r.Suite) test failed ($note)::$(($shown -join '%0A'))" }
     }
 }
 if ($failed) { Write-Host "FAILED: $($failed -join ', ')"; exit 1 }

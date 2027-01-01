@@ -610,8 +610,12 @@ const juce::Displays::Display* DF8Editor::currentDisplay() const
 float DF8Editor::maxScale() const
 {
     float m = kMaxScale;
-    if (const auto* d = currentDisplay())
-        m = juce::jmin (m, d->userBounds.getWidth() / (float) kWidth, d->userBounds.getHeight() / (float) baseHeight());
+    auto area = screenForTest();
+    if (area.isEmpty())
+        if (const auto* d = currentDisplay())
+            area = d->userBounds;
+    if (! area.isEmpty())
+        m = juce::jmin (m, area.getWidth() / (float) kWidth, area.getHeight() / (float) baseHeight());
     return juce::jmax (kMinScale, m);
 }
 

@@ -36,6 +36,8 @@ public:
     bool keyPressed (const juce::KeyPress&) override;
     void mouseDown (const juce::MouseEvent&) override;
 
+    // テストだけが使う画面の広さ（空なら本当の画面）。走らせるパソコンの画面で結果が変わらないように
+    static juce::Rectangle<float>& screenForTest() { static juce::Rectangle<float> r; return r; }
     static constexpr int kWidth = 1260, kHeight = 604;  // 拡大率 100% の大きさ（Mini Keyboard を隠したとき）
     static constexpr int kKeyboardH = 64, kKeysH = 8 + kKeyboardH;  // 鍵盤の帯（出すと、この分だけ窓が高くなる）
     static constexpr int kMiniScopeH = 120 + 8;                      // Mini Scope の帯とその上の隙間（同じく）

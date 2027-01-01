@@ -667,8 +667,17 @@ void editorTest (const juce::File& root)
     p.initVoice();
     juce::String msg;
 
+    DF8Editor::screenForTest() = { 1920.0f, 1040.0f };
     std::unique_ptr<juce::AudioProcessorEditor> editor { p.createEditorAndMakeActive() };
     auto& ed = dynamic_cast<DF8Editor&> (*editor);
+    // 小さい画面では、窓が画面に収まるところまで縮む
+    DF8Editor::screenForTest() = { 1024.0f, 728.0f };
+    ed.setMiniScopeShown (false);
+    ed.setMiniKeyboardShown (false);
+    ed.setUiScale (1.0f);
+    check ("Small screen: the window shrinks to fit it", ed.getWidth() == 1024 && ed.getHeight() == 491,
+           juce::String (ed.getWidth()) + " x " + juce::String (ed.getHeight()));
+    DF8Editor::screenForTest() = { 1920.0f, 1040.0f };
     // Mini Keyboard: 出すと鍵盤の帯の分だけ窓が高くなり、隠すと元の高さに
     ed.setUiScale (1.0f);
     ed.setMiniScopeShown (false);
