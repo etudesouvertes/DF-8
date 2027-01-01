@@ -70,9 +70,13 @@ cmake --build build --config Release --target DF8_VST3 DF8_Standalone DF8EngineT
 インストールするときは、管理者の PowerShell で `scripts/install_vst3.ps1` を実行します（`VST3\Etudes ouvertes` に写します）。
 
 ## テスト
+`powershell -ExecutionPolicy Bypass -File scripts\test.ps1` で、下の 3 つをビルドして同時に走らせます（結果は `build/test-logs`）。`scripts\validate.ps1` は、ビルドした VST3 を pluginval（強さ 10、順番を変えて 3 回）で検査します。`build/tools/pluginval/validator.exe` があれば、Steinberg の VST3 validator も走らせます。配布物は GitHub で作ります（[リリース前の確認](release-checklist.md)）。
+
 `build/Release/DF8EngineTest.exe` は、どのフィルターモデルとボイスモードでも NaN やクリップが出ないことを確かめ、処理速度も測ります。ディレイ（Mode・Sync・Hi Cut / Lo Cut・Wow）、リバーブ（Pre-delay・Tone・Lo Cut）、EQ、フェイザー、エフェクトを切ったときも確かめます。アルペジエーターの音の順番・拍の時刻・長さ・休み・Tie・Latch・DAW の拍への合わせ方・Swing も確かめます。使っているうちに起きる場面（長い時間鳴らしたあとのリバーブ、鍵を押さえたままの Voice Mode の切り替え、Poly でボイスを使う順番と左右の釣り合い、ペダル、Panic、シンクの折り返し、サンプルレートごとの音の違い、つまみやペダルでのプチッという音）と、固定周波数のオシレーターB（鍵やベンドで音程が動かないこと、リングモジュレーターの和と差の周波数）、LFO の拍同期、アフタータッチ、Stack、基準ピッチも確かめます（JUCE を使いません）。
 
 `build/Release/DF8LibraryTest.exe` は、音色のライブラリーを確かめます（ファイル形式、保存と読み込み、DAW でつまみの値を文字で打ち込んだときの読み方、「*」、元に戻す、DAW の状態、DAW からの指示（バイパス、処理の停止、CC 120・121・123、余韻の長さ）と Panic、一覧・絞り込み・整理、同梱の音色の書き出し、画面の確認と保存の流れ、Scope・Arp・FX のページ）。作業フォルダー（`DF8LibraryTest.exe out` のように渡す。省略すると一時フォルダー）だけを使い、本物の `Documents` と `settings.json` には書き込みません。画面の図（PNG）も作業フォルダーに書き出します。全部通れば終了コード 0 です。
+
+`build/Release/DF8RealtimeTest.exe` は、音を作る処理（`processBlock`）の中でメモリを確保・解放しないことを確かめます。音切れの原因になるためです。伝えた大きさより大きいブロック、画面を開いたままの演奏、DAW からの音色の切り替え、SysEx などの場面と、同梱の音色全部を鳴らします。見つけたときは、その場所を関数の名前で出します。
 
 ## 紹介動画
 `python tools/make_promo.py <出力フォルダー>` で、紹介動画（`DF-8_intro.mp4`、約 4 分 30 秒）を作ります。中身は、系統ごとの音色めぐり、Scope ページ、音を作る場面（裸のノコギリ波からベース、パルス波からパッド、サイン波とリングモジュレーターから鐘。矢印がつまみを回します）、Sine を使った音色、Arp ページで並びを描く場面、アルペジエーターの音色、機能の一覧です。始めと終わりは AD-6・BZ-16 と同じ Études ouvertes のマークと製品名で、マークの青い点に合わせてサウンドロゴ（8 声を重ねた A4。音色は `tools/promo/Sound Logo.df8`）が鳴ります。台本どおりに本物の音源と画面で鳴らし（`DF8PromoRender`、BZ-16 の台本と同じ考え方）、ffmpeg で MP4 にまとめます。コマは分けて同時に描きます（`--jobs`）。`--audio` を付けると音だけを書き出します（音量の確認用）。先に `DF8PromoRender` をビルドし、ffmpeg は `--ffmpeg`・環境変数 `FFMPEG`・imageio-ffmpeg・PATH の順に探します
